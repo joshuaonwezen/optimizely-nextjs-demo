@@ -162,7 +162,7 @@ All three run in the runner's optional phase in this order. If no Form Container
 
 Builds the **Savings Offer** DynamicExperience at `/savings-offer`: a section heading plus a `VariationContainerBlock` bound to the FX flag `savings_offer`, holding three shared `VariationItemBlock`s (`control`, `rate_led`, `bonus_led`), each with its own `SectionHeadingBlock` + `CallToAction`, all in the **Experiments** subfolder. Stable keys; existing blocks are re-patched in place and the page composition is re-published, so re-runs are an upsert. Optional runner step.
 
-The FX side is the `savings_offer` entry in `scripts/fx-project-data.ts`, which takes its variation keys from the same `VARIATIONS` (`scripts/variation-container-data.ts`). Its `cms_route` covers `/savings-offer` only, so `/en/savings-offer` (the same page) shows the browser-decided path.
+The FX side is the `savings_offer` entry in `scripts/fx-project-data.ts`, which takes its variation keys from the same `VARIATIONS` (`scripts/variation-container-data.ts`). Its `cms_content` names the Savings Offer page by its stable key (`PAGE_KEY`, the same on every instance), so middleware decides it on that page, at `/savings-offer` and `/en/savings-offer` alike. The homepage holds the same container outside the target, so it shows the browser-decided path.
 
 ### Instances
 

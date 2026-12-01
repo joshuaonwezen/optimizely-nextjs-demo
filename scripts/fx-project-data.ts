@@ -1,4 +1,8 @@
-import { FLAG_KEY as SAVINGS_OFFER_FLAG, VARIATIONS as SAVINGS_OFFER_VARIATIONS } from "./variation-container-data";
+import {
+  FLAG_KEY as SAVINGS_OFFER_FLAG,
+  PAGE_KEY as SAVINGS_OFFER_PAGE_KEY,
+  VARIATIONS as SAVINGS_OFFER_VARIATIONS,
+} from "./variation-container-data";
 
 // Everything the site needs in its Feature Experimentation project, built by
 // scripts/seed-fx-project.ts. Event keys must match what the site fires (the
@@ -119,7 +123,12 @@ export interface FxFlag {
   rules: FxRule[];
 }
 
-const SAVINGS_OFFER_ROUTE = "/savings-offer";
+// A flag names the page it changes in `cms_content` (src/lib/optimizely/cmsContent.ts):
+// `key:locale` entries. The Savings Offer page has one seeded key on every instance.
+const SAVINGS_OFFER_CONTENT = `${SAVINGS_OFFER_PAGE_KEY}:en`;
+// The homepages that carry the persona variations: personal's start page (/) and
+// joshCMS's (/en/). They were made by hand, so each instance has its own key.
+const HOMEPAGE_CONTENT = "3525e1552b6f46158be2850ff6e6fb74:en, dcf0e497951c4517ac1a7d7ecff0b853:en";
 const HOMEPAGE_PERSONAS = ["business", "personal", "mortgages", "investments"] as const;
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -320,19 +329,20 @@ export const FX_FLAGS: FxFlag[] = [
   },
   {
     // Drives the VariationContainerBlock seeded by scripts/seed-variation-container.ts.
-    // cms_flag + cms_route make middleware decide the flag on /savings-offer, so the
-    // block picks its variation server-side there.
+    // cms_flag + cms_content make middleware decide the flag on the Savings Offer page, so
+    // the block picks its variation server-side there. On the homepage, which holds the
+    // same container, the browser decides.
     key: SAVINGS_OFFER_FLAG,
     name: "Savings offer page: promotion",
     description: "The savings promotion on /savings-offer, built as a Variation Container block in the CMS.",
     variables: [
       { key: "cms_flag", type: "boolean", default_value: "false" },
-      { key: "cms_route", type: "string", default_value: "" },
+      { key: "cms_content", type: "string", default_value: "" },
     ],
     variations: SAVINGS_OFFER_VARIATIONS.map((v) => ({
       key: v.key,
       name: v.key === "control" ? "Control: standard offer" : v.key === "rate_led" ? "Rate-led offer" : "Bonus-led offer",
-      variables: { cms_flag: "true", cms_route: SAVINGS_OFFER_ROUTE },
+      variables: { cms_flag: "true", cms_content: SAVINGS_OFFER_CONTENT },
     })),
     rules: [
       {
@@ -353,7 +363,7 @@ export const FX_FLAGS: FxFlag[] = [
     description: "Serves the homepage CMS variation for the visitor's persona, through one targeted delivery per persona.",
     variables: [
       { key: "cms_flag", type: "boolean", default_value: "true" },
-      { key: "cms_route", type: "string", default_value: "/, /en" },
+      { key: "cms_content", type: "string", default_value: HOMEPAGE_CONTENT },
     ],
     variations: HOMEPAGE_PERSONAS.map((p) => ({ key: p, name: `${capitalize(p)} homepage` })),
     rules: HOMEPAGE_PERSONAS.map((p) => ({

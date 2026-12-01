@@ -11,7 +11,7 @@ export interface RenderedVariant {
 }
 
 // The browser path of VariationContainerBlock, used when middleware did not decide the
-// flag for this request (no cms_flag, or cms_route does not cover this page). Every
+// flag for this request (no cms_flag, or its cms_content does not name this page). Every
 // variant arrives server-rendered, so the swap is instant once the datafile loads -
 // but until then this renders the fallback (variants[0]), on the server and on the
 // first client render alike, which keeps hydration consistent.

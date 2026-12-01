@@ -24,3 +24,36 @@ export function localizeHref(href: string, locale: string): string {
   if (!href.startsWith("/") || LOCALE_EXCLUDED_RE.test(href)) return href;
   return buildLocaleUrl(href, locale);
 }
+
+// The Graph URLs a request path can resolve to, in the order the catch-all tries them; the
+// first one this site has wins. Shared with middleware, which resolves the page a CMS
+// experiment targets the same way.
+export function buildUrlCandidates(slug?: string[]): string[] {
+  // Root "/" — no slug — defaults to the English homepage
+  if (!slug || slug.length === 0) {
+    return ["/", "/en/", "/en/homepage/"];
+  }
+  const path = slug.join("/");
+  // If the first segment is a locale code the URL is already fully qualified
+  if (LOCALE_RE.test(slug[0])) {
+    const locale = slug[0];
+    // A bare locale slug (e.g. ["en"]) is the locale homepage.
+    if (slug.length === 1) {
+      // The English start page is stored at "/" in Graph (the CMS start page has no locale prefix).
+      if (locale === "en") return [`/${path}/`, `/${path}/homepage/`, "/"];
+      // Non-English locale homepage: try locale-specific first, fall back to English start page.
+      return [`/${path}/`, `/${path}/homepage/`, "/en/", "/en/homepage/", "/"];
+    }
+    // For locale + path (e.g. ["en", "savings"]), try the locale-prefixed URL first.
+    // Also try the bare path because the CMS sometimes omits the locale prefix for English pages.
+    const rest = slug.slice(1).join("/");
+    if (locale === "en") {
+      return [`/${path}/`, `/${rest}/`];
+    }
+    // Non-English: try locale URL first, then fall back to English equivalents.
+    return [`/${path}/`, `/en/${rest}/`, `/${rest}/`];
+  }
+  // Legacy English paths without locale prefix (e.g. /savings from generateStaticParams
+  // stripping /en/ in earlier builds) — try both prefixed and bare.
+  return [`/en/${path}/`, `/${path}/`];
+}

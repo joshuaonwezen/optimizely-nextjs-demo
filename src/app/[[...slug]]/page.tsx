@@ -7,7 +7,7 @@ import { supportsProductLanding } from "@/lib/optimizely/productLandingInstances
 import { initComponentRegistry } from "@/lib/optimizely/componentRegistry";
 import { getAllPageRoutes } from "@/lib/graphql/queries/GetAllPagePaths";
 import type { SdkComponentContent } from "@/components/cms/sdkTypes";
-import { LOCALE_RE } from "@/lib/localeUrl";
+import { buildUrlCandidates } from "@/lib/localeUrl";
 import { getSiteUrl } from "@/lib/siteUrl";
 import { cacheTag } from "next/cache";
 import { CACHE_TAGS, cachePublishedContent, cachedQueryFailed } from "@/lib/optimizely/cacheProfile";
@@ -163,36 +163,6 @@ function extractVariations(slug?: string[]): {
   };
 }
 
-function buildUrlCandidates(slug?: string[]): string[] {
-  // Root "/" — no slug — defaults to the English homepage
-  if (!slug || slug.length === 0) {
-    return ["/", "/en/", "/en/homepage/"];
-  }
-  const path = slug.join("/");
-  // If the first segment is a locale code the URL is already fully qualified
-  if (LOCALE_RE.test(slug[0])) {
-    const locale = slug[0];
-    // A bare locale slug (e.g. ["en"]) is the locale homepage.
-    if (slug.length === 1) {
-      // The English start page is stored at "/" in Graph (the CMS start page has no locale prefix).
-      if (locale === "en") return [`/${path}/`, `/${path}/homepage/`, "/"];
-      // Non-English locale homepage: try locale-specific first, fall back to English start page.
-      return [`/${path}/`, `/${path}/homepage/`, "/en/", "/en/homepage/", "/"];
-    }
-    // For locale + path (e.g. ["en", "savings"]), try the locale-prefixed URL first.
-    // Also try the bare path because the CMS sometimes omits the locale prefix for English pages.
-    const rest = slug.slice(1).join("/");
-    if (locale === "en") {
-      return [`/${path}/`, `/${rest}/`];
-    }
-    // Non-English: try locale URL first, then fall back to English equivalents.
-    return [`/${path}/`, `/en/${rest}/`, `/${rest}/`];
-  }
-  // Legacy English paths without locale prefix (e.g. /savings from generateStaticParams
-  // stripping /en/ in earlier builds) — try both prefixed and bare.
-  return [`/en/${path}/`, `/${path}/`];
-}
-
 async function CmsPage({
   params,
 }: {
@@ -258,11 +228,12 @@ async function CmsPage({
 
   // FX and ODP take precedence over WX - but only when their decision actually applies to
   // THIS page, which means this page has a variation with that name. The presence of a
-  // variation segment is not enough on its own: routeMatches() treats an absent cms_route
-  // as "every route", so a flag without one makes middleware append e.g.
-  // `__v_homepage--investments` on pages that have no `investments` variation at all.
-  // (`homepage` itself was scoped to "/, /en" on 2026-11-05; any route-less CMS flag still
-  // does this.) Graph then falls back to base via
+  // variation segment is not enough on its own. Middleware now applies a flag only on the
+  // page its cms_content names (an absent target applies nowhere), but a legacy cms_route
+  // flag can still cover pages without its variations, and the ODP fallback sets a
+  // variation from the visitor alone. This used to bite through the route-less `homepage`
+  // flag, which made middleware append `__v_homepage--investments` on pages that have no
+  // `investments` variation at all. Graph then falls back to base via
   // includeOriginal, so FX changes nothing there - and gating on the segment alone let it
   // silently disable the WX bridge on every page a visitor had browsed (AutoTracker writes
   // demo_persona from the path, so visiting /investments was enough to kill it).

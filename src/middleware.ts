@@ -10,19 +10,27 @@ import { appendVisitorCookie } from "@/lib/optimizely/visitorCookie";
 import { buildFxAttributes, requestHost, VISITOR_ID_COOKIE } from "@/lib/optimizely/fxAttributes";
 import { loadRedirectRules, matchRedirect } from "@/lib/redirects";
 import { loadCmsVariationNames } from "@/lib/cmsVariations";
+import { loadContentTargetUrls } from "@/lib/cmsContentTargets";
+import { buildUrlCandidates } from "@/lib/localeUrl";
+import {
+  CMS_CONTENT_VARIABLE,
+  CMS_FLAG_VARIABLE,
+  decisionApplies,
+  parseContentTargets,
+  resolvePage,
+} from "@/lib/optimizely/cmsContent";
 import {
   formatVariationSegment,
   isKnownVariation,
   isVariationSegment,
   parseVariationSegment,
-  routeMatches,
   VARIATION_MARKER,
 } from "@/lib/optimizely/variationPath";
 import { isWxVariation, WX_FLAG_KEY } from "@/lib/optimizely/wxVariation";
 import { buildStrictCsp, STRICT_CSP_DEMO_PATH } from "@/lib/security/csp";
 
-// Safety backstop against a pathological config that scopes many CMS experiments
-// to the same route. Route-scoping (cms_route) is the primary control; this only
+// Safety backstop against a pathological config that targets many CMS experiments
+// at the same page. Content targeting (cms_content) is the primary control; this only
 // caps the worst case so a single path can never fragment into unbounded cache
 // entries.
 const MAX_CMS_VARIATIONS = 3;
@@ -154,14 +162,23 @@ export async function middleware(request: NextRequest) {
     const decisions = ctx.decideAll([OptimizelyDecideOption.DISABLE_DECISION_EVENT]);
     // Only flags that drive CMS content (variation variable cms_flag === true) create
     // cache routes. Component-level experiments resolve client-side and are excluded
-    // here so they don't fragment the ISR cache key. Then keep only experiments whose
-    // cms_route targets THIS path - a visitor may match many CMS experiments across the
-    // site, but only the one authored on the current page should be applied here.
-    // Sorted by variationKey for a stable cache key, then capped as a safety backstop.
-    const activeDecisions = Object.values(decisions)
+    // here so they don't fragment the ISR cache key.
+    const cmsDecisions = Object.values(decisions)
       .filter((d) => d.enabled && d.variationKey && d.variationKey !== "off")
-      .filter((d) => d.variables?.cms_flag === true)
-      .filter((d) => routeMatches(pathname, d.variables?.cms_route as string | undefined))
+      .filter((d) => d.variables?.[CMS_FLAG_VARIABLE] === true);
+    // Then keep only the experiments that target THIS page - a visitor may be in many CMS
+    // experiments across the site. A flag names its page by content key (cms_content), so
+    // resolve the path to a page the way the catch-all will: its candidate URLs, first hit
+    // wins. Only looked up when a decision has a content target; see cmsContent.ts.
+    const page = cmsDecisions.some((d) => parseContentTargets(d.variables?.[CMS_CONTENT_VARIABLE]).length > 0)
+      ? resolvePage(
+          buildUrlCandidates(pathname.split("/").filter(Boolean)),
+          await loadContentTargetUrls(request.nextUrl.origin)
+        )
+      : null;
+    // Sorted by variationKey for a stable cache key, then capped as a safety backstop.
+    const activeDecisions = cmsDecisions
+      .filter((d) => decisionApplies(d.variables, pathname, page))
       .sort((a, b) => (a.variationKey as string).localeCompare(b.variationKey as string))
       .slice(0, MAX_CMS_VARIATIONS);
 

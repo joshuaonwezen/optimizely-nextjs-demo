@@ -48,15 +48,16 @@ export function cleanPathname(pathname: string | null | undefined): string {
   return kept.join("/") || "/";
 }
 
-// A CMS experiment declares which route(s) its variation targets via the
-// `cms_route` variation variable in FX. `pathname` is the clean request path
+// Legacy: before cms_content (see cmsContent.ts), a CMS experiment declared which
+// route(s) its variation targets via the `cms_route` variation variable in FX. Flags
+// without a content target still use it. `pathname` is the clean request path
 // (middleware runs before any __v_ rewrite). Matching rules per comma-entry:
 //   - "/*"            → matches every route
 //   - "/products/*"   → prefix match (also matches "/products" exactly)
 //   - "/product-x"    → exact match
 //   - "/"             → root only
-// An absent/empty cms_route matches all routes (backward-compatible: flags that
-// predate cms_route keep working until the variable is added).
+// An absent/empty cms_route matches all routes here; decisionApplies() no longer
+// calls it with one, so a flag with no target applies nowhere.
 // Here rather than in middleware so the Mark tools can ask the same question
 // without importing the middleware module.
 export function routeMatches(pathname: string, cmsRoute?: string): boolean {

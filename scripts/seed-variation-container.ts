@@ -10,10 +10,10 @@
  *           └── blocks → SectionHeadingBlock + CallToAction   (shared, Experiments folder)
  *
  * The variation keys (variation-container-data.ts) are also the `savings_offer` flag's variation keys in
- * scripts/fx-project-data.ts. That flag sets cms_flag + cms_route
- * "/savings-offer", so middleware decides it there and the block renders the variation
- * server-side. /en/savings-offer is the same page outside cms_route: there the browser
- * decides instead - which is how the demo shows both paths on one page.
+ * scripts/fx-project-data.ts. That flag sets cms_flag + cms_content (this page's key,
+ * PAGE_KEY), so middleware decides it here, at /savings-offer and /en/savings-offer alike,
+ * and the block renders the variation server-side. On the homepage, which holds the same
+ * container (seed-homepage-variation-container.ts), the browser decides instead.
  *
  * Upsert: every item has a stable key. Existing shared blocks are re-patched in place
  * and the page composition is re-published on each run.
@@ -35,13 +35,11 @@ import {
   stableKey,
   uid,
 } from "./_shared";
-import { FLAG_KEY, NAMESPACE, VARIATIONS, variationItemKey } from "./variation-container-data";
+import { FLAG_KEY, NAMESPACE, PAGE_KEY, PAGE_ROUTE, VARIATIONS, variationItemKey } from "./variation-container-data";
 
 config({ path: ".env.local" });
 
-const PAGE_ROUTE = "savings-offer";
 const PAGE_DISPLAY_NAME = "Savings Offer";
-const PAGE_KEY = stableKey(NAMESPACE, `/${PAGE_ROUTE}`);
 
 /** Create a shared block, or re-patch it in place when its stable key already exists. */
 async function upsertSharedBlock(

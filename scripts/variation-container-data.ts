@@ -7,6 +7,10 @@ import { stableKey } from "./_shared";
 
 export const NAMESPACE = "mb-experiments";
 export const FLAG_KEY = "savings_offer";
+// The Savings Offer page's content key. Stable, so it is the same on every instance the
+// seed ran on, which is what lets one savings_offer flag target the page on all of them.
+export const PAGE_ROUTE = "savings-offer";
+export const PAGE_KEY = stableKey(NAMESPACE, `/${PAGE_ROUTE}`);
 
 // Order matters: the first variation is the container's fallback.
 export const VARIATIONS = [
