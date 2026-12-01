@@ -7,7 +7,7 @@ import { supportsProductLanding } from "@/lib/optimizely/productLandingInstances
 import { initComponentRegistry } from "@/lib/optimizely/componentRegistry";
 import { getAllPageRoutes } from "@/lib/graphql/queries/GetAllPagePaths";
 import type { SdkComponentContent } from "@/components/cms/sdkTypes";
-import { buildUrlCandidates } from "@/lib/localeUrl";
+import { LOCALE_RE, buildUrlCandidates } from "@/lib/localeUrl";
 import { getSiteUrl } from "@/lib/siteUrl";
 import { cacheTag } from "next/cache";
 import { CACHE_TAGS, cachePublishedContent, cachedQueryFailed } from "@/lib/optimizely/cacheProfile";
