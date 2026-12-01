@@ -25,6 +25,7 @@ import {
   sweepMisplacedSharedBlocks,
   wrapProps,
   noHyphens,
+  isApprovalRequired,
 } from "./_shared";
 
 config({ path: ".env.local" });
@@ -45,6 +46,17 @@ const NAV_BLOCK_KEY = (process.env.OPTIMIZELY_NAV_BLOCK_KEY ?? "").replace(/-/g,
 // NOTE: Optimizely Management API PATCH does not persist content-area properties;
 //       the only reliable pattern is DELETE → wait → POST with the payload.
 const NAV_BLOCK_NAME = "Navigation Menu";
+
+// Every item this run creates, so a run that cannot publish can take its drafts back out.
+const createdKeys: string[] = [];
+
+/** The instance sends publishes through an approval workflow, so the new navigation can't go
+ * live from here. The run stops and leaves the live navigation alone. */
+class ApprovalRequiredError extends Error {
+  constructor(label: string) {
+    super(`publishing "${label}" requires approval on this instance`);
+  }
+}
 
 const PAGE_CONTENT: Record<string, { heading: string; subheading: string; ctaLabel: string; ctaLink: string }> = {
   loans:               { heading: "Personal Loans",            subheading: "Borrow from £1,000 to £25,000 with a fixed rate and no early repayment fees. Get a decision in minutes.", ctaLabel: "Check My Rate",           ctaLink: "/en/personal/loans" },
@@ -527,8 +539,10 @@ async function createNavItem(node: NavDef, ancestors: string[]): Promise<void> {
     const vRes = await cmsRequest(`/${node.key}/versions?pageSize=1`);
     version = ((vRes.body as Record<string, unknown>)?.items as Array<{ version?: string }> | undefined)?.[0]?.version;
   }
+  createdKeys.push(node.key);
   if (version) {
     let pub = await cmsRequest(`/${node.key}/versions/${version}:publish`, { method: "POST" });
+    if (isApprovalRequired(pub.status, JSON.stringify(pub.body))) throw new ApprovalRequiredError(node.label);
     // The publish handler can 404 a version that GET /versions already returns - on
     // slower backends the version hasn't propagated to the publish path yet. Retry
     // with backoff; otherwise the item stays a draft and anything that references it
@@ -572,27 +586,9 @@ async function updateNavBlock(topLevelNodes: NavDef[]): Promise<void> {
     console.log(`  [deleted] existing nav block ${NAV_BLOCK_KEY}`);
     targetKey = NAV_BLOCK_KEY;
     await new Promise((r) => setTimeout(r, 3000));
-  } else {
-    // Auto-discover OUR Navigation block by name so a custom editor-created
-    // Navigation block (any other displayName) is never deleted.
-    const { ok, body: listBody } = await cmsRequest(`/${BLOCKS_CONTAINER}/items?contentTypes=Navigation`);
-    if (ok) {
-      const navItems = (listBody as { items?: Array<{ key: string; container?: string }> }).items ?? [];
-      for (const item of navItems) {
-        const { ok: vOk, body: vBody } = await cmsRequest(`/${item.key}/versions?pageSize=1`);
-        const name = vOk
-          ? ((vBody as { items?: Array<{ displayName?: string }> }).items?.[0]?.displayName ?? "")
-          : "";
-        if (name !== NAV_BLOCK_NAME) continue; // preserve custom Navigation blocks
-        targetKey = item.key;
-        if (item.container) targetContainer = item.container;
-        await cmsRequest(`/${item.key}`, { method: "DELETE", headers: { "cms-permanent-delete": "true" } });
-        console.log(`  [deleted] existing nav block ${item.key} ("${name}")`);
-        await new Promise((r) => setTimeout(r, 3000));
-        break;
-      }
-    }
   }
+  // Otherwise the block gets a new key: the previous "Navigation Menu" stays live until this one
+  // is published, and main() deletes it then.
 
   // PATCH silently ignores content-area property updates - DELETE + POST is the reliable pattern.
   const { ok, status, body: resp } = await cmsRequest("", {
@@ -622,8 +618,10 @@ async function updateNavBlock(topLevelNodes: NavDef[]): Promise<void> {
     const vRes = await cmsRequest(`/${targetKey}/versions?pageSize=1`);
     navBlockVersion = ((vRes.body as Record<string, unknown>)?.items as Array<{ version?: string }> | undefined)?.[0]?.version;
   }
+  createdKeys.push(targetKey);
   if (navBlockVersion) {
-    await cmsRequest(`/${targetKey}/versions/${navBlockVersion}:publish`, { method: "POST" });
+    const pub = await cmsRequest(`/${targetKey}/versions/${navBlockVersion}:publish`, { method: "POST" });
+    if (isApprovalRequired(pub.status, JSON.stringify(pub.body))) throw new ApprovalRequiredError(NAV_BLOCK_NAME);
   }
 
   console.log(`  [nav-block] Created "${NAV_BLOCK_NAME}" (key ${targetKey}) with ${topLevelNodes.length} top-level items`);
@@ -638,23 +636,12 @@ async function main() {
   console.log(`  container: ${CONTAINER}`);
   console.log(`  blocks container (For All Applications): ${BLOCKS_CONTAINER}`);
 
-  await cleanupNavItems();
-
-  // Remove nav blocks stranded at the top-level root by earlier seed versions
-  // (they were plain content items there, invisible to the Shared Blocks tab).
-  // The blocks folder is NOT swept by content type: seed-footer.ts also creates
-  // NavigationItem blocks there ("Footer - ..."), which must survive nav
-  // re-seeds. Folder leftovers are deleted by display-name sentinel instead.
-  console.log("--- Sweeping misplaced/stale Navigation shared blocks ---");
-  await sweepMisplacedSharedBlocks(["Navigation", "NavigationItem"], { includeBlocksFolder: false });
+  // The navigation an earlier run made. It stays live until the new one is published, and is
+  // deleted after that; an instance that sends publishes through approval keeps it.
   const staleNavBlocks = await findItemsInContainerByName(
     (name) => name.startsWith("Navigation Item - ") || name === NAV_BLOCK_NAME,
     BLOCKS_CONTAINER
   );
-  for (const item of staleNavBlocks) {
-    await deleteContentByKey(item.key);
-    console.log(`  [deleted] ${item.displayName} (${item.key})`);
-  }
 
   console.log("\n--- Fetching existing page keys from Graph ---");
   // Poll until every existing-page URL the nav references is indexed, so no nav
@@ -680,11 +667,33 @@ async function main() {
   console.log("\n  Waiting 20 s for content to propagate...");
   await new Promise((r) => setTimeout(r, 20000));
 
-  console.log("\n--- Creating NavigationItem tree (leaf-first) ---");
-  await createNavTree(NAV_TREE);
+  try {
+    console.log("\n--- Creating NavigationItem tree (leaf-first) ---");
+    await createNavTree(NAV_TREE);
 
-  console.log("\n--- Updating user's Navigation block ---");
-  await updateNavBlock(NAV_TREE);
+    console.log("\n--- Updating user's Navigation block ---");
+    await updateNavBlock(NAV_TREE);
+  } catch (err) {
+    if (!(err instanceof ApprovalRequiredError)) throw err;
+    console.warn(`\n  [skip] ${err.message}; the live navigation is left as it was`);
+    for (const key of createdKeys) await deleteContentByKey(key);
+    console.warn(`  [skip] removed the ${createdKeys.length} draft(s) this run made`);
+    process.exitCode = 1;
+    return;
+  }
+
+  console.log("\n--- Removing the previous navigation ---");
+  for (const item of staleNavBlocks) {
+    await deleteContentByKey(item.key);
+    console.log(`  [deleted] ${item.displayName} (${item.key})`);
+  }
+  await cleanupNavItems();
+  // Remove nav blocks stranded at the top-level root by earlier seed versions
+  // (they were plain content items there, invisible to the Shared Blocks tab).
+  // The blocks folder is NOT swept by content type: seed-footer.ts also creates
+  // NavigationItem blocks there ("Footer - ..."), which must survive nav
+  // re-seeds. Folder leftovers are deleted by display-name sentinel instead.
+  await sweepMisplacedSharedBlocks(["Navigation", "NavigationItem"], { includeBlocksFolder: false });
 
   console.log("\n=== Done ===");
   console.log("Wait 30–60 s for Graph to index, then check /demo/navigation for the 'Live from CMS' badge.");
