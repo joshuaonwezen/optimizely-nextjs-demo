@@ -13,7 +13,7 @@ import { loadCmsVariationNames } from "@/lib/cmsVariations";
 import { loadContentTargetUrls } from "@/lib/cmsContentTargets";
 import { buildUrlCandidates } from "@/lib/localeUrl";
 import {
-  CMS_CONTENT_VARIABLE,
+  CMS_KEY_VARIABLE,
   CMS_FLAG_VARIABLE,
   decisionApplies,
   parseContentTargets,
@@ -30,7 +30,7 @@ import { isWxVariation, WX_FLAG_KEY } from "@/lib/optimizely/wxVariation";
 import { buildStrictCsp, STRICT_CSP_DEMO_PATH } from "@/lib/security/csp";
 
 // Safety backstop against a pathological config that targets many CMS experiments
-// at the same page. Content targeting (cms_content) is the primary control; this only
+// at the same page. Content targeting (cms_key) is the primary control; this only
 // caps the worst case so a single path can never fragment into unbounded cache
 // entries.
 const MAX_CMS_VARIATIONS = 3;
@@ -167,10 +167,10 @@ export async function middleware(request: NextRequest) {
       .filter((d) => d.enabled && d.variationKey && d.variationKey !== "off")
       .filter((d) => d.variables?.[CMS_FLAG_VARIABLE] === true);
     // Then keep only the experiments that target THIS page - a visitor may be in many CMS
-    // experiments across the site. A flag names its page by content key (cms_content), so
+    // experiments across the site. A flag names its page by content key (cms_key), so
     // resolve the path to a page the way the catch-all will: its candidate URLs, first hit
     // wins. Only looked up when a decision has a content target; see cmsContent.ts.
-    const page = cmsDecisions.some((d) => parseContentTargets(d.variables?.[CMS_CONTENT_VARIABLE]).length > 0)
+    const page = cmsDecisions.some((d) => parseContentTargets(d.variables?.[CMS_KEY_VARIABLE]).length > 0)
       ? resolvePage(
           buildUrlCandidates(pathname.split("/").filter(Boolean)),
           await loadContentTargetUrls(request.nextUrl.origin)

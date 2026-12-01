@@ -261,7 +261,7 @@ const EXTENSIONS = [
     settings: "FX token with write access and the site's SDK key; a CMS API client (write access to end tests)",
     perInstance: "-",
     reuse: "convention",
-    expects: "A front end that serves CMS variations by FX decision: the CMS variation name is the FX variation key, the cms_flag and cms_content flag variables say which page (by content key), and the original page counts as the control arm.",
+    expects: "A front end that serves CMS variations by FX decision: the CMS variation name is the FX variation key, the cms_flag and cms_key flag variables say which page (by content key), and the original page counts as the control arm.",
     elsewhere: "Build that into the front end (the Feature Experimentation demo shows this site's version); the repo's docs/site-contract.md lists every rule. The extension needs only credentials, and a site with different variable names changes one object in its code.",
   },
   {
@@ -285,7 +285,7 @@ const EXTENSIONS = [
     settings: "GA4 property ID and service account key; FX token (read) and the site's SDK key - each optional",
     perInstance: "-",
     reuse: "partial",
-    expects: "GA4 that records page paths - nothing site-specific. The experiments half reads the site's FX datafile and finds flags whose cms_flag and cms_content variables name the open page, per-variation values included.",
+    expects: "GA4 that records page paths - nothing site-specific. The experiments half reads the site's FX datafile and finds flags whose cms_flag and cms_key variables name the open page, per-variation values included.",
     elsewhere: "The GA4 half works as it is. For experiments, use the same flag variables, or change pageExperiments() to however your flags name their pages.",
   },
   {
@@ -388,11 +388,11 @@ const FX_FACTS = [
   },
   {
     title: "Variable defaults, overrides read too",
-    body: "cms_flag and cms_content are set as flag variable defaults, so a variation added later in the FX UI is still picked up by the site's middleware. A flag that sets them per variation instead (savings_offer does) is read correctly, because the extension takes the effective value from each variation.",
+    body: "cms_flag and cms_key are set as flag variable defaults, so a variation added later in the FX UI is still picked up by the site's middleware. A flag that sets them per variation instead (savings_offer does) is read correctly, because the extension takes the effective value from each variation.",
   },
   {
     title: "The page by content key, not by URL",
-    body: "cms_content names the page as key:locale@host: its content key, its language version and the site that serves it. The middleware resolves each request to a page and applies the flag only there, so /savings and /en/savings are one page, a renamed URL keeps its test, and a test made on joshCMS stays off the other sites sharing the FX project. The host is there because content keys are unique per CMS instance only. A linked flag that names another page gets a one-click Target this page.",
+    body: "cms_key names the page as key:locale@host: its content key, its language version and the site that serves it. The middleware resolves each request to a page and applies the flag only there, so /savings and /en/savings are one page, a renamed URL keeps its test, and a test made on joshCMS stays off the other sites sharing the FX project. The host is there because content keys are unique per CMS instance only. A linked flag that names another page gets a one-click Target this page.",
   },
   {
     title: "A checklist before Start",
@@ -447,7 +447,7 @@ const FX_FLAG_SNIPPET = `public async createFlag(
   content: string, // the open page: key:locale@host
   profile: SiteProfile,
 ): Promise<FxFlag> {
-  const {markerVariable, contentVariable} = profile;
+  const {markerVariable, keyVariable} = profile;
   const flag = await this.request<FxFlag>('Create flag', \`\${this.flagsBase}/flags\`, {
     method: 'POST',
     body: JSON.stringify({
@@ -456,7 +456,7 @@ const FX_FLAG_SNIPPET = `public async createFlag(
       description,
       variable_definitions: {
         [markerVariable]: {key: markerVariable, type: 'boolean', default_value: 'true'},
-        [contentVariable]: {key: contentVariable, type: 'string', default_value: content},
+        [keyVariable]: {key: keyVariable, type: 'string', default_value: content},
       },
     }),
   });
@@ -529,7 +529,7 @@ const SHARE_CHECK_SNIPPET = `export async function checkLink(deps: Deps, ref: Co
 const PERFORMANCE_FACTS = [
   {
     title: "Experiments without a site API",
-    body: "The site's FX datafile (read from the SDK key) gives the running rules on flags whose cms_flag and cms_content - defaults or per-variation values - name the open page by content key, language and site, like the middleware applies them; the Flags API list adds names and paused experiments. Results come from GET /v2/experiments/{layer_experiment_id}/results, shown with the FX extension's own results table.",
+    body: "The site's FX datafile (read from the SDK key) gives the running rules on flags whose cms_flag and cms_key - defaults or per-variation values - name the open page by content key, language and site, like the middleware applies them; the Flags API list adds names and paused experiments. Results come from GET /v2/experiments/{layer_experiment_id}/results, shown with the FX extension's own results table.",
   },
   {
     title: "GA4 through a service account",
@@ -550,7 +550,7 @@ const PERFORMANCE_FACTS = [
 ];
 
 const PERFORMANCE_TARGET_SNIPPET = `/**
- * Whether a flag's cms_content names the open page: comma-separated "key:locale@host"
+ * Whether a flag's cms_key names the open page: comma-separated "key:locale@host"
  * entries, locale and host optional. The site's middleware applies flags by the same rule.
  */
 export function appliesTo(content: string, page: PageIdentity): boolean {
@@ -566,7 +566,7 @@ const PERFORMANCE_RULES_SNIPPET = `export function pageExperiments(flags: FxFlag
   const found = flags.flatMap((flag) => {
     const env = flag.environments?.[cfg.environmentKey];
     const cmsFlag = flag.variable_definitions?.[CMS_FLAG_VARIABLE]?.default_value;
-    const content = flag.variable_definitions?.[CMS_CONTENT_VARIABLE]?.default_value ?? '';
+    const content = flag.variable_definitions?.[CMS_KEY_VARIABLE]?.default_value ?? '';
     if (flag.archived || !env || String(cmsFlag).toLowerCase() !== 'true' || !appliesTo(content, page)) return [];
     return (env.rules_detail ?? [])
       .filter((rule) => EXPERIMENT_RULE_TYPES.has(rule.type) && rule.status !== 'archived')
@@ -1495,7 +1495,7 @@ export default function CmsUiExtensionsDemoPage() {
             <Pipeline
               steps={[
                 { label: "CMS variations", sub: "made in the dropdown" },
-                { label: "FX flag", sub: "cms_flag + cms_content" },
+                { label: "FX flag", sub: "cms_flag + cms_key" },
                 { label: "Variations", sub: "control + one per CMS variation", highlight: true },
                 { label: "A/B rule", sub: "traffic, audience, metrics" },
                 { label: "Results", sub: "fetch_results_ui_url" },
@@ -1603,7 +1603,7 @@ export default function CmsUiExtensionsDemoPage() {
                 { label: "Editor opens a page", sub: "publicUrl gives the path" },
                 { label: "OCP function", sub: "loads both sources independently", highlight: true },
                 { label: "GA4 Data API", sub: "28 days vs the 28 before" },
-                { label: "FX Flags API", sub: "rules whose cms_content names the page" },
+                { label: "FX Flags API", sub: "rules whose cms_key names the page" },
                 { label: "Sidebar", sub: "traffic + experiment results", highlight: true },
               ]}
             />

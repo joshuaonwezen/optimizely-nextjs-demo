@@ -123,7 +123,7 @@ export interface FxFlag {
   rules: FxRule[];
 }
 
-// A flag names the page it changes in `cms_content` (src/lib/optimizely/cmsContent.ts):
+// A flag names the page it changes in `cms_key` (src/lib/optimizely/cmsContent.ts):
 // `key:locale` entries. The Savings Offer page has one seeded key on every instance.
 const SAVINGS_OFFER_CONTENT = `${SAVINGS_OFFER_PAGE_KEY}:en`;
 // The homepages that carry the persona variations: personal's start page (/) and
@@ -329,7 +329,7 @@ export const FX_FLAGS: FxFlag[] = [
   },
   {
     // Drives the VariationContainerBlock seeded by scripts/seed-variation-container.ts.
-    // cms_flag + cms_content make middleware decide the flag on the Savings Offer page, so
+    // cms_flag + cms_key make middleware decide the flag on the Savings Offer page, so
     // the block picks its variation server-side there. On the homepage, which holds the
     // same container, the browser decides.
     key: SAVINGS_OFFER_FLAG,
@@ -337,12 +337,12 @@ export const FX_FLAGS: FxFlag[] = [
     description: "The savings promotion on /savings-offer, built as a Variation Container block in the CMS.",
     variables: [
       { key: "cms_flag", type: "boolean", default_value: "false" },
-      { key: "cms_content", type: "string", default_value: "" },
+      { key: "cms_key", type: "string", default_value: "" },
     ],
     variations: SAVINGS_OFFER_VARIATIONS.map((v) => ({
       key: v.key,
       name: v.key === "control" ? "Control: standard offer" : v.key === "rate_led" ? "Rate-led offer" : "Bonus-led offer",
-      variables: { cms_flag: "true", cms_content: SAVINGS_OFFER_CONTENT },
+      variables: { cms_flag: "true", cms_key: SAVINGS_OFFER_CONTENT },
     })),
     rules: [
       {
@@ -363,7 +363,7 @@ export const FX_FLAGS: FxFlag[] = [
     description: "Serves the homepage CMS variation for the visitor's persona, through one targeted delivery per persona.",
     variables: [
       { key: "cms_flag", type: "boolean", default_value: "true" },
-      { key: "cms_content", type: "string", default_value: HOMEPAGE_CONTENT },
+      { key: "cms_key", type: "string", default_value: HOMEPAGE_CONTENT },
     ],
     variations: HOMEPAGE_PERSONAS.map((p) => ({ key: p, name: `${capitalize(p)} homepage` })),
     rules: HOMEPAGE_PERSONAS.map((p) => ({

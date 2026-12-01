@@ -236,9 +236,9 @@ import { createInstance, createStaticProjectConfigManager, OptimizelyDecideOptio
   from "@optimizely/optimizely-sdk/universal";
 
 export const VARIATION_MARKER = "__v_";   // arbitrary - pick anything URL-safe
-const MAX_CMS_VARIATIONS = 3; // safety backstop; cms_content is the real control
+const MAX_CMS_VARIATIONS = 3; // safety backstop; cms_key is the real control
 
-// An experiment names its page in the cms_content variation variable: comma-separated
+// An experiment names its page in the cms_key variation variable: comma-separated
 // "key:locale@host" entries (content key; locale and site host optional). No URLs, so a
 // renamed page keeps its experiment.
 function targetsPage(cmsContent, page) {
@@ -283,14 +283,14 @@ export async function middleware(request: NextRequest) {
   // page route does, first hit wins.
   const page = resolvePage(buildUrlCandidates(request.nextUrl.pathname), await loadContentTargetUrls());
 
-  // Keep only CMS-content experiments (cms_flag) whose cms_content names THIS page.
+  // Keep only CMS-content experiments (cms_flag) whose cms_key names THIS page.
   // A visitor may match many experiments across the site; only the one authored on
   // the current page should be applied here - this is what keeps the cache clean.
   // Sorted by variationKey for a stable ISR cache key, then capped as a backstop.
   const activeDecisions = Object.values(decisions)
     .filter((d) => d.enabled && d.variationKey && d.variationKey !== "off")
     .filter((d) => d.variables?.cms_flag === true)
-    .filter((d) => targetsPage(d.variables?.cms_content, page))
+    .filter((d) => targetsPage(d.variables?.cms_key, page))
     .sort((a, b) => (a.variationKey as string).localeCompare(b.variationKey as string))
     .slice(0, MAX_CMS_VARIATIONS);
 
@@ -625,7 +625,7 @@ export default async function FeatureFlagsDemoPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-14">
             {[
               { n: 1, t: "Create the CMS variation", d: "In Visual Builder, add a variation and name it to match the FX variation key." },
-              { n: 2, t: "Create the flag + rule", d: "In FX, create the flag and a delivery rule. Set variation variables cms_flag: true and cms_content (the page's content key)." },
+              { n: 2, t: "Create the flag + rule", d: "In FX, create the flag and a delivery rule. Set variation variables cms_flag: true and cms_key (the page's content key)." },
               { n: 3, t: "Create + attach audience", d: "Define an audience from SDK attributes or ODP segments and attach it to the delivery rule." },
               { n: 4, t: "Set traffic + enable", d: "Allocate traffic and turn the rule on. FX now buckets visitors." },
             ].map(({ n, t, d }) => (
@@ -824,7 +824,7 @@ export default async function FeatureFlagsDemoPage() {
           <div className="flex flex-col lg:flex-row lg:items-stretch gap-2 mb-6">
             {[
               { n: 1, env: "Edit mode", icon: null, accent: "bg-surface-low text-on-surface-variant", essence: "Every variation, stacked and labelled", explain: "In Visual Builder there is no decision. Each variation shows under a label with its key, the first marked as the fallback, so editors can build and preview all of them.", code: "__context.edit\n// → all variations" },
-              { n: 2, env: "Edge · server", icon: ICON_ZAP, accent: "bg-brand/10 text-brand", essence: "Middleware decided: render one variation", explain: "When the flag sets cms_flag: true and a cms_content target naming this page, middleware appends the same __v_ segment it uses for page variations. The block renders only that variation: no flicker, one ISR entry per variation.", code: "/savings-offer\n// → /savings-offer/__v_savings_offer--rate_led" },
+              { n: 2, env: "Edge · server", icon: ICON_ZAP, accent: "bg-brand/10 text-brand", essence: "Middleware decided: render one variation", explain: "When the flag sets cms_flag: true and a cms_key target naming this page, middleware appends the same __v_ segment it uses for page variations. The block renders only that variation: no flicker, one ISR entry per variation.", code: "/savings-offer\n// → /savings-offer/__v_savings_offer--rate_led" },
               { n: 3, env: "Browser", icon: ICON_DATABASE, accent: "bg-tertiary/10 text-tertiary", essence: "No segment: the browser decides", explain: "Any other flag works too. Every variation is server-rendered into the payload, the fallback paints first, and useFxDecision swaps in the visitor's variation once the datafile loads.", code: "useFxDecision('savings_offer')\n// → { variationKey: 'bonus_led' }" },
             ].flatMap((s, i, arr) => [
               <div key={s.n} className="flex-1 min-w-0 bg-surface-lowest border border-ghost-border rounded-2xl p-5 flex flex-col gap-3">
@@ -864,7 +864,7 @@ export default async function FeatureFlagsDemoPage() {
             <Link href="/savings-offer" className="bg-surface-lowest border border-ghost-border hover:border-brand/40 transition-colors rounded-xl px-5 py-4 flex flex-col gap-1">
               <span className="text-xs text-on-surface-variant font-mono uppercase tracking-wider">Edge-decided</span>
               <span className="text-sm font-mono text-brand">/savings-offer →</span>
-              <span className="text-xs text-on-surface-variant">the flag&apos;s cms_content names this page: the server renders your variation</span>
+              <span className="text-xs text-on-surface-variant">the flag&apos;s cms_key names this page: the server renders your variation</span>
             </Link>
             <Link href="/" className="bg-surface-lowest border border-ghost-border hover:border-brand/40 transition-colors rounded-xl px-5 py-4 flex flex-col gap-1">
               <span className="text-xs text-on-surface-variant font-mono uppercase tracking-wider">Browser-decided</span>
@@ -915,7 +915,7 @@ export default async function FeatureFlagsDemoPage() {
               <code className="bg-surface-low px-1 rounded font-mono text-xs">bonus_led</code> - and an A/B
               rule. For the edge path, give each variation the variables{" "}
               <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_flag: true</code> and a{" "}
-              <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_content</code> target naming the page by its content key.
+              <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_key</code> target naming the page by its content key.
               Without them the block still works; the browser decides instead.
             </Step>
             <Step number={2} title="Add a Variation Container to the page">
@@ -990,7 +990,7 @@ export default async function FeatureFlagsDemoPage() {
             <Link href="/demo/cms-ui-extensions#fx-experiments" className="text-brand hover:underline">
               Feature Experimentation CMS UI extension
             </Link>{" "}
-            builds the rest from a sidebar beside the page: a flag with {"cms_flag"} and {"cms_content"} (the
+            builds the rest from a sidebar beside the page: a flag with {"cms_flag"} and {"cms_key"} (the
             page&apos;s content key) as variable defaults, one FX variation per CMS variation plus {"control"}
             for the original page, and an A/B rule with traffic, audience and metrics. It starts the rule
             too, and warns when another experiment already runs on the same page.
@@ -1010,13 +1010,13 @@ export default async function FeatureFlagsDemoPage() {
               <code className="bg-surface-low px-1 rounded font-mono text-xs">persona</code> cookie. In production that attribute would come from a real signal - CRM data, a session, a segment - rather than a switcher; only the source changes, the audience conditions stay the same.
               Set two variables as flag defaults, so every variation - including ones added later - inherits them:{" "}
               <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_flag: true</code> (marks this as a CMS-content experiment the edge should route) and{" "}
-              <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_content</code> (the page the variation targets, by content key:{" "}
+              <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_key</code> (the page the variation targets, by content key:{" "}
               <code className="bg-surface-low px-1 rounded font-mono text-xs">&quot;key:locale@host&quot;</code>, locale and host optional - the demo&apos;s{" "}
               <code className="bg-surface-low px-1 rounded font-mono text-xs">homepage</code> flag lists the two start pages that carry persona variations). The
               middleware resolves the request to a page and only applies a variation whose{" "}
-              <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_content</code> names it, so you can run many CMS experiments across the site without
+              <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_key</code> names it, so you can run many CMS experiments across the site without
               them colliding or fragmenting each other&apos;s cache, and renaming a page&apos;s URL never moves its
-              experiment. A flag with no <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_content</code> applies nowhere.
+              experiment. A flag with no <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_key</code> applies nowhere.
             </Step>
 
             <Step number={2} title="Create variations in Visual Builder, then set their compositions">
@@ -1533,7 +1533,7 @@ const decision = userCtx.decide("homepage", [DISABLE_DECISION_EVENT]);
           <Callout variant="note">
             The one thing personalization still owes you is a cache key. A rollout that varies content
             must set <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_flag</code>{" "}
-            and a <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_content</code> target exactly
+            and a <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_key</code> target exactly
             like an experiment does, or middleware either skips it or fragments every page on the
             site. See the next section.
           </Callout>
@@ -1573,7 +1573,7 @@ const decision = userCtx.decide("homepage", [DISABLE_DECISION_EVENT]);
               <p className="text-sm text-on-surface-variant leading-relaxed flex-1">
                 CMS-routing experiments live in their own FX project with their own datafile. Project membership
                 <em> is</em> the marker - <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_flag</code> disappears and
-                the middleware evaluates only CMS flags. <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_content</code>{" "}
+                the middleware evaluates only CMS flags. <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_key</code>{" "}
                 still scopes each experiment to a page.
               </p>
               <div className="space-y-1.5 text-xs pt-2 border-t border-ghost-border">
@@ -1591,7 +1591,7 @@ const decision = userCtx.decide("homepage", [DISABLE_DECISION_EVENT]);
             <code className="bg-surface-low px-1 rounded font-mono text-xs">DecisionEvent</code>. Point that client at the CMS
             project&apos;s public SDK key, or the decision event lands in the wrong project and the experiment shows no participants.
             Everything else - the <code className="bg-surface-low px-1 rounded font-mono text-xs">optimizelyEndUserId</code> cookie,{" "}
-            <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_content</code> targeting,{" "}
+            <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_key</code> targeting,{" "}
             <code className="bg-surface-low px-1 rounded font-mono text-xs">includeOriginal</code>, and ISR-per-variation - is unchanged.
           </Callout>
         </section>
@@ -1604,7 +1604,7 @@ const decision = userCtx.decide("homepage", [DISABLE_DECISION_EVENT]);
             Runs at the edge on every request. Sets the stable visitor ID, fetches the FX datafile
             (60s edge cache), evaluates all flags, keeps only the ones whose{" "}
             <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_flag</code> and{" "}
-            <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_content</code> target this page, and rewrites the URL
+            <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_key</code> target this page, and rewrites the URL
             with variation path segments. The user&apos;s browser always sees the original URL - the rewrite is transparent.
           </p>
           <CodeBlock code={MIDDLEWARE_SNIPPET} label="Deciding at the edge" />
@@ -1988,7 +1988,7 @@ const decision = userCtx.decide("homepage", [DISABLE_DECISION_EVENT]);
           <><strong className="text-on-surface">Datafile is cached for 60 seconds</strong> via Next.js fetch revalidation. Changes in the FX dashboard propagate within one minute with no server restart.</>,
           <><strong className="text-on-surface">React cache() is scoped to a single HTTP request.</strong> Wrapping the user context factory in React <code className="bg-surface-low px-1 rounded font-mono text-xs">cache()</code> means any number of server components can call it and share one context per request. Concurrent visitors each get their own completely isolated context; nothing is shared across users.</>,
           <><strong className="text-on-surface">DISABLE_DECISION_EVENT</strong> suppresses decision events during the middleware routing pass. Once the variation is rendered, <code className="bg-surface-low px-1 rounded font-mono text-xs">{"<DecisionEvent flagKey={...} />"}</code> mounts client-side and fires the decision event for that flag only - its attributes must mirror the middleware context, or the decision event can bucket differently than what was served.</>,
-          <><strong className="text-on-surface">cms_content scopes an experiment to a page.</strong> The middleware only applies a variation whose <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_content</code> names the page the request resolves to, so many CMS experiments can run across the site without colliding or fragmenting each other&apos;s ISR cache. There is no server-side re-decide - <code className="bg-surface-low px-1 rounded font-mono text-xs">page._metadata.variation</code> confirms what Graph served.</>,
+          <><strong className="text-on-surface">cms_key scopes an experiment to a page.</strong> The middleware only applies a variation whose <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_key</code> names the page the request resolves to, so many CMS experiments can run across the site without colliding or fragmenting each other&apos;s ISR cache. There is no server-side re-decide - <code className="bg-surface-low px-1 rounded font-mono text-xs">page._metadata.variation</code> confirms what Graph served.</>,
           <><strong className="text-on-surface">Variations work on any content type</strong> - pages, shared blocks, navigation. Wherever Graph accepts a variation filter, the SDK wires in seamlessly.</>,
           <><strong className="text-on-surface">CMS variations must be created in Visual Builder, but can then be updated via the Management API.</strong> The REST API silently ignores the <code className="bg-surface-low px-1 rounded font-mono text-xs">variation</code> field on <code className="bg-surface-low px-1 rounded font-mono text-xs">POST</code> - you cannot create a named variation programmatically. But creating one in the UI generates a new draft <strong>version</strong> that you can PATCH and publish.</>,
         ]} />

@@ -262,7 +262,7 @@ This workflow adds the two halves around that:
   the rules that serve CMS variations and each test's results, and reduce them to a conclusion and an
   action (`src/lib/mark/experiments.ts`, `experimentResults.ts`).
   - A rule counts when its flag has the boolean `cms_flag` variable with default `true`; its
-    `cms_content` default names the page (`key:locale@host`, see `src/lib/optimizely/cmsContent.ts`).
+    `cms_key` default names the page (`key:locale@host`, see `src/lib/optimizely/cmsContent.ts`).
     That is the FX Experiments extension's contract. A flag without one names no page.
   - Results come from `GET /v2/experiments/{id}/results`, the numbers behind the Results page. The
     first metric is the primary one. `winner` and `original_wins` need significance; `flat` is none

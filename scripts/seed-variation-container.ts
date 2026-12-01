@@ -10,7 +10,7 @@
  *           └── blocks → SectionHeadingBlock + CallToAction   (shared, Experiments folder)
  *
  * The variation keys (variation-container-data.ts) are also the `savings_offer` flag's variation keys in
- * scripts/fx-project-data.ts. That flag sets cms_flag + cms_content (this page's key,
+ * scripts/fx-project-data.ts. That flag sets cms_flag + cms_key (this page's key,
  * PAGE_KEY), so middleware decides it here, at /savings-offer and /en/savings-offer alike,
  * and the block renders the variation server-side. On the homepage, which holds the same
  * container (seed-homepage-variation-container.ts), the browser decides instead.

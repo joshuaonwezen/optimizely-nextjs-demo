@@ -9,7 +9,7 @@
  *
  * Reuses the three shared Variations seed-variation-container.ts creates (run that
  * first), so a visitor sees the same offer here as on /savings-offer. The flag's
- * cms_content names the Savings Offer page only, so on the homepage the browser decides:
+ * cms_key names the Savings Offer page only, so on the homepage the browser decides:
  * adding the homepage would put a __v_ segment on every homepage request, and the
  * catch-all only runs its ODP-direct homepage fallback when there is none.
  *

@@ -229,7 +229,7 @@ async function CmsPage({
   // FX and ODP take precedence over WX - but only when their decision actually applies to
   // THIS page, which means this page has a variation with that name. The presence of a
   // variation segment is not enough on its own. Middleware applies a flag only on the page
-  // its cms_content names, but the ODP fallback sets a variation from the visitor alone,
+  // its cms_key names, but the ODP fallback sets a variation from the visitor alone,
   // and before content targets the `homepage` flag made middleware append
   // `__v_homepage--investments` on pages that have no `investments` variation at all.
   // Graph then falls back to base via

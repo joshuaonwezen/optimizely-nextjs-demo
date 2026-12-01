@@ -15,7 +15,7 @@ import { VariationContainerClient } from "./VariationContainerClient";
 //
 //   1. Edit mode   - every variation, stacked and labelled, so each can be edited.
 //   2. Edge        - middleware decided the flag for this request (cms_flag + a
-//                    cms_content target naming this page) and the catch-all recorded the
+//                    cms_key target naming this page) and the catch-all recorded the
 //                    __v_ segment: render that variation on the server. No flicker,
 //                    and each variation is its own ISR entry.
 //   3. Browser     - no segment: VariationContainerClient decides with useFxDecision,

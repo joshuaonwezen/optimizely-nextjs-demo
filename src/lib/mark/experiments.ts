@@ -2,7 +2,7 @@ import "server-only";
 import { fetchDatafile } from "@/lib/optimizely/datafile";
 import { CONTROL_VARIATION_KEY, FLAG_VAR_SEP } from "@/lib/optimizely/variationPath";
 import {
-  CMS_CONTENT_VARIABLE,
+  CMS_KEY_VARIABLE,
   CMS_FLAG_VARIABLE,
   parseContentTargets,
   targetsPage,
@@ -99,7 +99,7 @@ export interface CmsRule {
   /** A delivery serves one variation to an audience and measures nothing. */
   kind: "experiment" | "delivery";
   status: RuleStatus;
-  /** The flag's cms_content: the page(s) it targets, as `key:locale@host` entries. */
+  /** The flag's cms_key: the page(s) it targets, as `key:locale@host` entries. */
   content: string;
   variations: RuleVariation[];
   audiences: string[];
@@ -155,7 +155,7 @@ function rulesFromDatafile(datafile: Datafile): CmsRule[] {
     // A flag that turns it on per variation is a block-level test (the Variation
     // Container), which has no page variations to write.
     if (marker?.type !== "boolean" || marker.defaultValue !== "true") continue;
-    const content = (flag.variables?.find((variable) => variable.key === CMS_CONTENT_VARIABLE)?.defaultValue ?? "").trim();
+    const content = (flag.variables?.find((variable) => variable.key === CMS_KEY_VARIABLE)?.defaultValue ?? "").trim();
 
     const consider = (rule: DatafileRule, kind: CmsRule["kind"]) => {
       if (rule.status && rule.status !== "Running") return;
@@ -231,7 +231,7 @@ async function rulesFromApi(datafile: Datafile, covers: (content: string) => boo
   for (const flag of await listFlags(project)) {
     const marker = flag.variable_definitions?.[CMS_FLAG_VARIABLE];
     if (marker?.type !== "boolean" || marker.default_value !== "true") continue;
-    const content = (flag.variable_definitions?.[CMS_CONTENT_VARIABLE]?.default_value ?? "").trim();
+    const content = (flag.variable_definitions?.[CMS_KEY_VARIABLE]?.default_value ?? "").trim();
     if (!covers(content)) continue;
 
     const env = flag.environments?.[environment];
