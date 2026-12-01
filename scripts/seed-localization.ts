@@ -19,8 +19,9 @@
  * Pages come from walking the site's own container tree (not Graph), so another site on the same
  * CMS is never touched. A page with no dictionary hit (one someone made by hand) is left alone.
  * Idempotent: an item that already has a published version in the locale is skipped, except
- * the homepage, which is re-localized every run. `--collect=<file>` writes every string the
- * dictionary would need and changes nothing.
+ * the homepage, which is re-localized every run. `--refresh` also redoes a published version the
+ * API wrote that still has English the dictionary now covers. `--collect=<file>` writes every
+ * string the dictionary would need and changes nothing.
  */
 
 import fs from "node:fs";
@@ -50,6 +51,8 @@ const DICTIONARY = DICTIONARIES[TARGET_LOCALE];
 const COLLECT_FILE = argValue("collect");
 // --limit=N localizes only the first N discovered items (and what they reference): a trial run.
 const LIMIT = Number(argValue("limit") ?? Infinity);
+// --refresh also redoes a published version the dictionary has since learned more of.
+const REFRESH = process.argv.includes("--refresh");
 
 // Keys whose string values are never visitor-facing prose. They are skipped
 // entirely so they neither translate nor pollute the untranslated-string log.
@@ -325,6 +328,19 @@ async function englishVersion(key: string): Promise<Version | null> {
   return json<Version>(`/${key}/versions/${base.version}`);
 }
 
+/** Whether the dictionary now translates English the published version still has (--refresh). A
+ * version a person saved is theirs and is left alone. */
+async function translatesFurther(key: string, version: string): Promise<boolean> {
+  const current = await json<Version & { lastModifiedBy?: string }>(`/${key}/versions/${version}`);
+  if (!current || (current.lastModifiedBy ?? "").includes("@")) return false;
+  const now = { properties: current.properties ?? {}, composition: current.composition ?? null };
+  const logged = new Set(misses);
+  const further = JSON.stringify(translate(now)) !== JSON.stringify(now);
+  misses.clear(); // the Swedish copy's own words aren't untranslated English
+  logged.forEach((m) => misses.add(m));
+  return further;
+}
+
 async function localizeItem(item: Item, en: Version, isPage: boolean): Promise<Result> {
   const info = await typeInfo(en.contentType!);
   const isHomepage = item.key === rootKey;
@@ -333,9 +349,11 @@ async function localizeItem(item: Item, en: Version, isPage: boolean): Promise<R
       `/${item.key}/locales/${TARGET_LOCALE}?pageSize=10`,
     );
     const versions = existing?.items ?? [];
-    if (versions.some((v) => v.status === "published")) return "exists";
-    const draft = versions[0];
-    if (draft?.version) {
+    if (versions.some((v) => v.status === "published")) {
+      const latest = versions[0];
+      if (!REFRESH || latest.status !== "published" || !(await translatesFurther(item.key, latest.version!))) return "exists";
+    } else if (versions[0]?.version) {
+      const draft = versions[0];
       // A draft from an earlier run: publish it, and never pile another draft on top.
       const pubRes = await api(`/${item.key}/versions/${draft.version}:publish`, { method: "POST" });
       if (pubRes.ok) {

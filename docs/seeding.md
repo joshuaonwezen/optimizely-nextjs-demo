@@ -106,7 +106,7 @@ Steps 6-9 are optional: if they fail (usually Graph lag on a fresh seed), the ru
 - **Pages come from the site's own container tree** (Management API), never a bare Graph query, so another site on the same CMS (Dylan's on joshCMS) is never touched. A page with no dictionary hit is someone's own: it and what it references are left alone.
 - **Every shared block a translated page references gets a version in the locale, translated or not.** Graph resolves references in the page's language with no fallback, so a block without one vanishes from the translated page.
 - The EN route segment is kept, so `/sv/personal/credit-cards/` mirrors `/personal/credit-cards/` and the locale menu (`buildLocaleUrl`) can swap the prefix. Links inside page content (cards, calls to action, rich text) get the page's locale prefix from `requestLocale.ts`.
-- Idempotent: an item with a published version in the locale is skipped (a stranded draft is published instead). `--limit=N` runs on the first N items only.
+- Idempotent: an item with a published version in the locale is skipped (a stranded draft is published instead). After adding dictionary entries, `--refresh` redoes the published versions the API wrote that still hold English the dictionary now covers; a version an editor saved is left alone. `--limit=N` runs on the first N items only.
 
 ### Rolling out the page tree and Swedish - `page-tree-instances.ts`
 
