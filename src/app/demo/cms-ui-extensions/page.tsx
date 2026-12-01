@@ -392,7 +392,7 @@ const FX_FACTS = [
   },
   {
     title: "The page by content key, not by URL",
-    body: "cms_key names the page as key:locale@host: its content key, its language version and the site that serves it. The middleware resolves each request to a page and applies the flag only there, so /savings and /en/savings are one page, a renamed URL keeps its test, and a test made on joshCMS stays off the other sites sharing the FX project. The host is there because content keys are unique per CMS instance only. A linked flag that names another page gets a one-click Target this page.",
+    body: "cms_key names the page as key:locale: its content key and its language version (a CMS variation exists on one language only). The middleware resolves each request to a page and applies the flag only there, so /savings and /en/savings are one page, a renamed URL keeps its test, and a test made on joshCMS stays off the other sites sharing the FX project, whose pages have other keys. A linked flag that names another page gets a one-click Target this page.",
   },
   {
     title: "A checklist before Start",
@@ -444,7 +444,7 @@ const FX_FLAG_SNIPPET = `public async createFlag(
   flagKey: string,
   name: string,
   description: string,
-  content: string, // the open page: key:locale@host
+  content: string, // the open page: key:locale
   profile: SiteProfile,
 ): Promise<FxFlag> {
   const {markerVariable, keyVariable} = profile;
@@ -529,7 +529,7 @@ const SHARE_CHECK_SNIPPET = `export async function checkLink(deps: Deps, ref: Co
 const PERFORMANCE_FACTS = [
   {
     title: "Experiments without a site API",
-    body: "The site's FX datafile (read from the SDK key) gives the running rules on flags whose cms_flag and cms_key - defaults or per-variation values - name the open page by content key, language and site, like the middleware applies them; the Flags API list adds names and paused experiments. Results come from GET /v2/experiments/{layer_experiment_id}/results, shown with the FX extension's own results table.",
+    body: "The site's FX datafile (read from the SDK key) gives the running rules on flags whose cms_flag and cms_key - defaults or per-variation values - name the open page by content key and language, like the middleware applies them; the Flags API list adds names and paused experiments. Results come from GET /v2/experiments/{layer_experiment_id}/results, shown with the FX extension's own results table.",
   },
   {
     title: "GA4 through a service account",
@@ -550,15 +550,12 @@ const PERFORMANCE_FACTS = [
 ];
 
 const PERFORMANCE_TARGET_SNIPPET = `/**
- * Whether a flag's cms_key names the open page: comma-separated "key:locale@host"
- * entries, locale and host optional. The site's middleware applies flags by the same rule.
+ * Whether a flag's cms_key names the open page: comma-separated "key:locale" entries,
+ * locale optional. The site's middleware applies flags by the same rule.
  */
 export function appliesTo(content: string, page: PageIdentity): boolean {
   return parseContentTargets(content).some(
-    (t) =>
-      t.key === page.key &&
-      (!t.locale || t.locale.toLowerCase() === page.locale.toLowerCase()) &&
-      (!t.host || t.host === page.host),
+    (t) => t.key === page.key && (!t.locale || t.locale.toLowerCase() === page.locale.toLowerCase()),
   );
 }`;
 

@@ -239,16 +239,14 @@ export const VARIATION_MARKER = "__v_";   // arbitrary - pick anything URL-safe
 const MAX_CMS_VARIATIONS = 3; // safety backstop; cms_key is the real control
 
 // An experiment names its page in the cms_key variation variable: comma-separated
-// "key:locale@host" entries (content key; locale and site host optional). No URLs, so a
-// renamed page keeps its experiment.
-function targetsPage(cmsContent, page) {
-  if (!page || typeof cmsContent !== "string") return false;
-  return cmsContent.split(",").some((raw) => {
-    const [rest = "", host = ""] = raw.trim().split("@");
-    const [key = "", locale = ""] = rest.split(":");
+// "key:locale" entries (content key; locale optional). No URLs, so a renamed page keeps
+// its experiment.
+function targetsPage(cmsKey, page) {
+  if (!page || typeof cmsKey !== "string") return false;
+  return cmsKey.split(",").some((raw) => {
+    const [key = "", locale = ""] = raw.trim().split(":");
     return key.toLowerCase().replace(/-/g, "") === page.key
-      && (!locale || locale.toLowerCase() === page.locale.toLowerCase())
-      && (!host || host.toLowerCase() === page.host);
+      && (!locale || locale.toLowerCase() === page.locale.toLowerCase());
   });
 }
 
@@ -278,7 +276,7 @@ export async function middleware(request: NextRequest) {
   const ctx = client.createUserContext(userId, { device, hostname, logged_in, persona });
   const decisions = ctx.decideAll([OptimizelyDecideOption.DISABLE_DECISION_EVENT]);
 
-  // The page this path resolves to ({ key, locale, host }). /api/cms-content-targets lists
+  // The page this path resolves to ({ key, locale }). /api/cms-content-targets lists
   // the URLs of every page a flag targets (from Graph, cached); try them in the order the
   // page route does, first hit wins.
   const page = resolvePage(buildUrlCandidates(request.nextUrl.pathname), await loadContentTargetUrls());
@@ -1011,7 +1009,7 @@ export default async function FeatureFlagsDemoPage() {
               Set two variables as flag defaults, so every variation - including ones added later - inherits them:{" "}
               <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_flag: true</code> (marks this as a CMS-content experiment the edge should route) and{" "}
               <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_key</code> (the page the variation targets, by content key:{" "}
-              <code className="bg-surface-low px-1 rounded font-mono text-xs">&quot;key:locale@host&quot;</code>, locale and host optional - the demo&apos;s{" "}
+              <code className="bg-surface-low px-1 rounded font-mono text-xs">&quot;key:locale&quot;</code>, locale optional - the demo&apos;s{" "}
               <code className="bg-surface-low px-1 rounded font-mono text-xs">homepage</code> flag lists the two start pages that carry persona variations). The
               middleware resolves the request to a page and only applies a variation whose{" "}
               <code className="bg-surface-low px-1 rounded font-mono text-xs">cms_key</code> names it, so you can run many CMS experiments across the site without

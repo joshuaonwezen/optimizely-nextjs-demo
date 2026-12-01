@@ -4,14 +4,14 @@
 // Dependency-free: middleware, the catch-all page, the API route and the Mark tools
 // all import it.
 //
-// The value is a comma-separated list of `key[:locale][@host]` entries:
+// The value is a comma-separated list of `key[:locale]` entries:
 //   - key    the item's content key (dashes and case are ignored)
-//   - locale only that language version; absent means every language
-//   - host   only on the site whose CMS application has this host; absent means every
-//            site. Content keys are unique within one CMS instance only, and our seed
-//            scripts reuse them across instances (the Savings offer page is 67149c0f...
-//            on five of them), so the CMS extension always writes the host.
-// The FX Experiments CMS extension writes one entry: `<key>:<locale>@<host>`.
+//   - locale only that language version; absent means every language. A CMS variation
+//            exists on one language version, so a test names its language.
+// A content key is taken to name one page. Where the same key exists on several CMS
+// instances (our seed scripts reuse keys, so the Savings Offer page is 67149c0f... on
+// five), the flag runs on that page on every site, which is what we want.
+// The FX Experiments CMS extension writes one entry: `<key>:<locale>`.
 
 export const CMS_FLAG_VARIABLE = "cms_flag";
 export const CMS_KEY_VARIABLE = "cms_key";
@@ -19,14 +19,12 @@ export const CMS_KEY_VARIABLE = "cms_key";
 export interface ContentTarget {
   key: string;
   locale: string | null;
-  host: string | null;
 }
 
 /** The page a request resolves to: what a content target is matched against. */
 export interface PageIdentity {
   key: string;
   locale: string;
-  host: string | null;
 }
 
 const CONTENT_KEY_RE = /^[0-9a-f]{32}$/;
@@ -39,20 +37,17 @@ export function normalizeContentKey(key: string): string {
 export function parseContentTargets(value: unknown): ContentTarget[] {
   if (typeof value !== "string") return [];
   return value.split(",").flatMap((raw) => {
-    const [rest = "", host = ""] = raw.trim().split("@");
-    const [key = "", locale = ""] = rest.split(":");
+    const [key = "", locale = ""] = raw.trim().split(":");
     const normalized = normalizeContentKey(key);
     if (!CONTENT_KEY_RE.test(normalized)) return [];
-    return [{ key: normalized, locale: locale.trim() || null, host: host.trim().toLowerCase() || null }];
+    return [{ key: normalized, locale: locale.trim() || null }];
   });
 }
 
 export function targetsPage(targets: ContentTarget[], page: PageIdentity): boolean {
   return targets.some(
     (target) =>
-      target.key === page.key &&
-      (!target.locale || target.locale.toLowerCase() === page.locale.toLowerCase()) &&
-      (!target.host || target.host === page.host)
+      target.key === page.key && (!target.locale || target.locale.toLowerCase() === page.locale.toLowerCase())
   );
 }
 

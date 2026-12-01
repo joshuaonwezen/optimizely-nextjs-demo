@@ -74,7 +74,7 @@ export async function getContentTargetUrls(keys: string[]): Promise<Record<strin
     for (const meta of own.length > 0 ? own : items) {
       const url = meta.url?.default;
       if (!url || !meta.key || !meta.locale) continue;
-      urls[url] = { key: normalizeContentKey(meta.key), locale: meta.locale, host: hostOf(meta.url?.base) };
+      urls[url] = { key: normalizeContentKey(meta.key), locale: meta.locale };
     }
     return urls;
   } catch (error) {

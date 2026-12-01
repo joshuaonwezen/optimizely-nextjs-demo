@@ -12,7 +12,7 @@ import { isWxVariation, WX_VARIATION_PREFIX } from "@/lib/optimizely/wxVariation
 import { keysMissingFromCms } from "./cms";
 import { summarizeResults, type RawResults, type ResultsSummary, type RuleVariation } from "./experimentResults";
 import { markGraph } from "./graph";
-import { isThisSite, type PageRef } from "./pages";
+import type { PageRef } from "./pages";
 import { changedFields, visibleText, type FieldChange } from "./text";
 
 // What a page's experiments look like from both sides: the CMS variations an editor
@@ -99,7 +99,7 @@ export interface CmsRule {
   /** A delivery serves one variation to an audience and measures nothing. */
   kind: "experiment" | "delivery";
   status: RuleStatus;
-  /** The flag's cms_key: the page(s) it targets, as `key:locale@host` entries. */
+  /** The flag's cms_key: the page(s) it targets, as `key:locale` entries. */
   content: string;
   variations: RuleVariation[];
   audiences: string[];
@@ -403,14 +403,6 @@ async function versionDocument(contentKey: string, locale: string, row: VersionR
 
 const byNewest = (a: VersionRow, b: VersionRow) => Number(b.version) - Number(a.version);
 
-function hostOf(base: string | null): string | null {
-  try {
-    return base ? new URL(base).host.toLowerCase() : null;
-  } catch {
-    return null;
-  }
-}
-
 interface CopyDiff {
   removed: string[];
   added: string[];
@@ -655,7 +647,7 @@ export async function getExperimentBrief(ref: PageRef, options: BriefOptions) {
   }
 
   // The same test middleware makes (decisionApplies): the flag's target names this page.
-  const identity: PageIdentity = { key: ref.contentKey.toLowerCase(), locale, host: hostOf(originalRow.base) };
+  const identity: PageIdentity = { key: ref.contentKey.toLowerCase(), locale };
   const [originalDocument, loaded] = await Promise.all([
     versionDocument(ref.contentKey, locale, originalRow),
     loadRules((content) => targetsPage(parseContentTargets(content), identity)),
@@ -729,12 +721,11 @@ export async function listExperiments(options: ListOptions) {
   const experiments = loaded.rules.filter((rule) => rule.kind === "experiment");
 
   const refs = new Map<string, PageRef>();
-  // A content target names its page outright. One for another site (another CMS instance
-  // shares the FX project) is left out; a key this CMS doesn't have drops out below,
-  // where its brief comes back as an error. A flag with no target names no page.
+  // A content target names its page outright. A key this CMS doesn't have (another
+  // instance shares the FX project) drops out below, where its brief comes back as an
+  // error. A flag with no target names no page.
   for (const rule of experiments) {
     for (const target of parseContentTargets(rule.content)) {
-      if (target.host && !isThisSite(`https://${target.host}`)) continue;
       const locale = target.locale ?? "en";
       refs.set(`${target.key}:${locale}`, { contentKey: target.key, locale });
     }
