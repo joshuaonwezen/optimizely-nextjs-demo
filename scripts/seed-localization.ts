@@ -98,12 +98,18 @@ function looksLikeText(s: string): boolean {
   );
 }
 
+// The dictionary by trimmed key, for copy saved with a stray space on one instance and not another.
+const TRIMMED = new Map(Object.entries(DICTIONARY ?? {}).map(([en, tr]) => [en.trim(), tr.trim()]));
+
 function lookup(text: string): string | undefined {
   if (COLLECT_FILE) {
     if (looksLikeText(text)) collected.add(text);
     return undefined;
   }
-  return DICTIONARY[text];
+  if (DICTIONARY[text] !== undefined) return DICTIONARY[text];
+  const core = text.trim();
+  const hit = core ? TRIMMED.get(core) : undefined;
+  return hit === undefined ? undefined : text.replace(core, () => hit);
 }
 
 /** Deep-copy `node`, replacing every string that has a dictionary entry. */
