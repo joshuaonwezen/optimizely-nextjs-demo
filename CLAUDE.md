@@ -449,7 +449,7 @@ When the field is included (indexingType omitted) and DAM is enabled, the SDK at
 
 **Scope it correctly:** the English nav/footer/settings were *never* affected — those fetch with `locale: ["en"]` and always worked. What broke was only the non-`en` prefetch of each, so the cost was three failed Graph queries per uncached render (plus `cachedQueryFailed()` shortening those cache entries, so they retried often), a locale menu offering NL where no Dutch content existed, and toddCMS's real locales never being offered.
 
-Fixed 2026-09-28. Never reintroduce a hardcoded locale pair: the only safe fallback is `[en]`, since `en` is the primary locale everywhere. Seeding Dutch is opt-in (`--localize`), so any instance can legitimately have just `en`.
+Fixed 2026-09-28. Never reintroduce a hardcoded locale pair: the only safe fallback is `[en]`, since `en` is the primary locale everywhere. Seeding Dutch and Swedish is opt-in (`--localize`), so any instance can legitimately have just `en`.
 
 ### `isLocalized: true` — per-language field values
 

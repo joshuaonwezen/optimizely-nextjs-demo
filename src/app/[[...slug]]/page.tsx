@@ -19,6 +19,7 @@ import {
   type FlagVariation,
 } from "@/lib/optimizely/variationPath";
 import { setRequestFlagVariations } from "@/lib/optimizely/requestVariations";
+import { setRequestLocale } from "@/lib/optimizely/requestLocale";
 import { FxBucketingEvent } from "@/components/FxBucketingEvent";
 import WxVariationSwap from "@/components/personalization/WxVariationSwap";
 import {
@@ -41,6 +42,9 @@ initComponentRegistry();
 // 1-hour ISR window. Must stay in sync with CACHE_TTL in lib/optimizely/client.ts.
 // Next.js statically analyzes this export, so it must be a literal, not the import.
 export const revalidate = 3600;
+
+// The most pages a build prerenders (what one Graph request returned before paging).
+const PRERENDER_LIMIT = 100;
 
 interface PageParams {
   slug?: string[];
@@ -174,6 +178,8 @@ async function CmsPage({
   // VariationContainerBlock picks its child from these at render time - the same edge
   // decision, read without a Graph variation filter (see requestVariations.ts).
   setRequestFlagVariations(flagVariations);
+  // Links in this page's content stay in its language (requestLocale.ts).
+  setRequestLocale(cleanSlug?.[0] && LOCALE_RE.test(cleanSlug[0]) ? cleanSlug[0] : "en");
   const urls = buildUrlCandidates(cleanSlug);
 
   const client = getClient();
@@ -440,9 +446,14 @@ export async function generateStaticParams(): Promise<PageParams[]> {
   }
 
   // Routes are already de-duplicated; skip the homepage entry since it is pinned above.
+  // English first and at most PRERENDER_LIMIT at build time: instances hold several hundred
+  // pages per language, and the rest render on their first request and are cached from then on.
+  const pages = routes.filter((slug) => slug.length > 0);
+  const english = pages.filter((slug) => !LOCALE_RE.test(slug[0]));
+  const localized = pages.filter((slug) => LOCALE_RE.test(slug[0]));
   return [
     HOMEPAGE,
-    ...routes.filter((slug) => slug.length > 0).map((slug) => ({ slug })),
+    ...[...english, ...localized].slice(0, PRERENDER_LIMIT).map((slug) => ({ slug })),
   ];
 }
 

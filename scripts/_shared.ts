@@ -24,12 +24,24 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
  * simply loses those items (this is how a categories seed silently skipped half
  * an instance). Honour Retry-After, cap the wait, and give up after a few tries.
  */
+// A request that hangs is abandoned after REQUEST_TIMEOUT_MS and, like a dropped connection
+// (ECONNRESET, "fetch failed"), retried a few times: with no timeout one stuck connection stalled
+// a whole seed run for good (2026-12-01).
+const REQUEST_TIMEOUT_MS = 60_000;
+
 export async function apiFetch(
   url: string,
   init: RequestInit = {},
   attempt = 0
 ): Promise<Response> {
-  const res = await fetch(url, init);
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  } catch (err) {
+    if (attempt >= 3) throw err;
+    await sleep(2000 * (attempt + 1));
+    return apiFetch(url, init, attempt + 1);
+  }
   if (res.status === 429 && attempt < 6) {
     const retryAfter = Number(res.headers.get("retry-after")) || 2 ** attempt;
     await sleep(Math.min(retryAfter, 30) * 1000);

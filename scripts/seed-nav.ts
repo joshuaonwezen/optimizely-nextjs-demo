@@ -109,6 +109,9 @@ const NAV_TREE: NavDef[] = [
       { key: noHyphens(), label: "Personal Loans", href: "/en/personal/loans", existing: true, children: [] },
       { key: noHyphens(), label: "Credit Cards",   href: "/en/personal/credit-cards", existing: true, children: [] },
       { key: noHyphens(), label: "Overdrafts",     href: "/en/personal/overdrafts",   existing: true, children: [] },
+      // Hubs from seed-page-tree.ts that sit under a Visual Builder section, so no page lists them.
+      { key: noHyphens(), label: "Insurance",      href: "/en/personal/insurance",    existing: true, children: [] },
+      { key: noHyphens(), label: "Ways to bank",   href: "/en/personal/ways-to-bank", existing: true, children: [] },
     ],
   },
   {
@@ -126,6 +129,7 @@ const NAV_TREE: NavDef[] = [
       { key: noHyphens(), label: "Merchant Services",     href: "/en/business/merchant-services",      existing: true, children: [] },
       { key: noHyphens(), label: "International Payments", href: "/en/business/international-payments", existing: true, children: [] },
       { key: noHyphens(), label: "Business Credit Cards",  href: "/en/business/business-credit-cards", existing: true, children: [] },
+      { key: noHyphens(), label: "Industries",             href: "/en/business/industries",            existing: true, children: [] },
     ],
   },
   {
@@ -136,6 +140,8 @@ const NAV_TREE: NavDef[] = [
       { key: noHyphens(), label: "Remortgaging",      href: "/en/mortgage/remortgaging",      existing: true, children: [] },
       { key: noHyphens(), label: "Buy-to-Let",        href: "/en/mortgage/buy-to-let",        existing: true, children: [] },
       { key: noHyphens(), label: "Overpayments",      href: "/en/mortgage/overpayments",      existing: true, children: [] },
+      { key: noHyphens(), label: "Moving Home",       href: "/en/mortgage/moving-home",       existing: true, children: [] },
+      { key: noHyphens(), label: "Mortgage guides",   href: "/en/mortgage/mortgage-guides",   existing: true, children: [] },
     ],
   },
   {
@@ -146,6 +152,8 @@ const NAV_TREE: NavDef[] = [
       { key: noHyphens(), label: "Pensions",                   href: "/en/investments/pensions",           existing: true, children: [] },
       { key: noHyphens(), label: "Junior ISA",                 href: "/en/investments/junior-isa",         existing: true, children: [] },
       { key: noHyphens(), label: "General Investment Account", href: "/en/investments/general-investment", existing: true, children: [] },
+      { key: noHyphens(), label: "Ready-made Portfolios",      href: "/en/investments/ready-made-portfolios", existing: true, children: [] },
+      { key: noHyphens(), label: "Investment Fees",            href: "/en/investments/investment-fees",   existing: true, children: [] },
     ],
   },
   {
@@ -159,6 +167,8 @@ const NAV_TREE: NavDef[] = [
       // it is just no longer linked from the nav.
       { key: noHyphens(), label: "Security & Fraud", href: "/en/help/security",   existing: true, children: [] },
       { key: noHyphens(), label: "Accessibility", href: "/en/help/accessibility", existing: true, children: [] },
+      // Bare like /locations: Legal is a direct child of the root container.
+      { key: noHyphens(), label: "Legal",         href: "/legal",                 existing: true, children: [] },
     ],
   },
   {
@@ -190,6 +200,12 @@ const NAV_TREE: NavDef[] = [
  * parent path. Recurse into sub-containers (DynamicExperience/TraditionalPage
  * children) up to 4 levels deep so every seeded nav target is covered.
  */
+const SECTION_ALIASES: Record<string, string> = {
+  "personal-banking": "personal",
+  "about-mosey": "about",
+  "help--support": "help",
+};
+
 async function fetchPageKeyMapFromApi(containerKey: string, parentPath: string, depth = 0): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   if (depth > 4) return map;
@@ -211,6 +227,15 @@ async function fetchPageKeyMapFromApi(containerKey: string, parentPath: string, 
     map.set(path, item.key);
     if (path.startsWith("/en/")) map.set(path.replace(/^\/en/, ""), item.key);
     else map.set("/en" + path, item.key);
+    // Instances where the CMS made the section segments from their names (/personal-banking/
+    // for /personal/) answer to the canonical NAV_TREE paths too.
+    const canonical = path.replace(/^(\/en)?\/(personal-banking|about-mosey|help--support)(?=\/|$)/, (_m, en: string | undefined, section: string) =>
+      `${en ?? ""}/${SECTION_ALIASES[section]}`);
+    if (canonical !== path) {
+      if (!map.has(canonical)) map.set(canonical, item.key);
+      const other = canonical.startsWith("/en/") ? canonical.slice(3) : "/en" + canonical;
+      if (!map.has(other)) map.set(other, item.key);
+    }
 
     // Recurse into this page's children (sub-pages sit inside it as a container).
     const sub = await fetchPageKeyMapFromApi(item.key, path, depth + 1);

@@ -1,6 +1,7 @@
 import { cacheTag } from "next/cache";
 import { CACHE_TAGS, cachePublishedContent, cachedQueryFailed } from "@/lib/optimizely/cacheProfile";
 import { graphClient } from "@/lib/optimizely/graphClient";
+import { localizeContentHref } from "@/lib/optimizely/requestLocale";
 
 // Cached per content key, so a page with many internal links costs one Graph call
 // per distinct target instead of one per link per render. Tagged "page" so a
@@ -29,7 +30,8 @@ export async function resolveLinkHref(
 ): Promise<string | undefined> {
   const raw = link?.hierarchical ?? link?.default ?? null;
   if (!raw) return undefined;
-  if (!raw.startsWith("cms://content/")) return raw;
+  if (!raw.startsWith("cms://content/")) return localizeContentHref(raw);
   const key = raw.slice("cms://content/".length).split(/[?#]/)[0];
-  return (await fetchContentUrl(key)) ?? undefined;
+  const url = await fetchContentUrl(key);
+  return url ? localizeContentHref(url) : undefined;
 }

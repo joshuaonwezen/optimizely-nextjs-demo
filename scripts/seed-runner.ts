@@ -60,6 +60,11 @@ async function main() {
     // aborted on step 1. Resolving from node_modules, where react is installed, works.
     ["npx", ["--no-install", "@optimizely/cms-cli", "config", "push", "optimizely.config.mjs", "--force"]],
     ["npx", ["tsx", "scripts/seed-content.ts"]],
+    // The wider page tree under the pages seed-content made. Before seed-nav, which links the
+    // new hubs; after seed-content, which resets the Main Content these pages' cards go into.
+    // Its articles need seed-modeling's Articles hub, so on a brand-new instance they arrive on
+    // the second run.
+    ["npx", ["tsx", "scripts/seed-page-tree.ts"]],
     // QuoteBlock shared blocks that back the homepage CustomerVoicesBlock content
     // areas. Pure Management API (no Graph dependency), so it's required, not
     // optional - the homepage Customer Voices section is empty without it.
@@ -150,7 +155,13 @@ async function main() {
     // Last: needs every page above to be in Graph already (~60s indexing lag on
     // a fresh seed - re-run individually if many items are skipped/failed).
     // Opt-in only (see `localize` above); the child inherits SEED_LOCALIZE via env.
-    ...(localize ? [["npx", ["tsx", "scripts/seed-localization.ts"]]] as [string, string[]][] : []),
+    // One run per language, each with its own dictionary (translations-nl.ts, translations-sv.ts).
+    ...(localize
+      ? [
+          ["npx", ["tsx", "scripts/seed-localization.ts", "--locale=nl"]],
+          ["npx", ["tsx", "scripts/seed-localization.ts", "--locale=sv"]],
+        ] as [string, string[]][]
+      : []),
     // Excluded:
     // register-webhook.mjs - interactive prompt for public URL
     // FX flags/experiments are managed via the Optimizely Experimentation MCP server.

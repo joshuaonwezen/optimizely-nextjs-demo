@@ -63,7 +63,7 @@ Always use the seed runner — never call individual seed scripts directly. The 
 
 1. **Seed tool (preferred):** `/demo/management-api` → "Reseed this CMS instance" → pick the instance from the dropdown. The API route resolves the suffixed `.env.local` vars server-side and injects them as base names before spawning the runner.
 2. **CLI:** `npm run seed:all` seeds whatever the base vars in `.env.local` point to (the personal instance). For another instance, override the base vars on the command line with that instance's suffixed values.
-3. **All instances (CLI):** `npm run seed:instances` seeds every instance in `src/lib/optimizely/seedInstances.ts` in sequence. It resolves each instance's suffixed vars the same way the seed route does, skips any instance whose required vars are absent (warning, not fatal), continues past a failed instance, and prints a per-instance summary at the end. Add `--dry-run` to only report which instances would seed, or `--localize` to include the Dutch localization step.
+3. **All instances (CLI):** `npm run seed:instances` seeds every instance in `src/lib/optimizely/seedInstances.ts` in sequence. It resolves each instance's suffixed vars the same way the seed route does, skips any instance whose required vars are absent (warning, not fatal), continues past a failed instance, and prints a per-instance summary at the end. Add `--dry-run` to only report which instances would seed, or `--localize` to include the Dutch and Swedish localization steps.
 
 ### Non-destructive by default (`--fresh` to rebuild)
 
@@ -83,17 +83,38 @@ Always use the seed runner — never call individual seed scripts directly. The 
 | 1 | `opti:push` | Pushes content type definitions to the CMS |
 | 1b | `push-dam-allowed-types.ts` | Optional, first in the optional phase — re-allows CMP DAM images alongside CMS media in every image field where the CMS has the DAM integration (the step-1 push resets them to `_image`); skips the rest |
 | 2 | `seed-content.ts` | Creates 19 DynamicExperience/TraditionalPage pages + homepage |
-| 3 | `seed-nav.ts` | Creates NavigationItem tree + Navigation block |
+| 2b | `seed-page-tree.ts` | The wider page tree: about 80 TraditionalPages and Articles from `scripts/page-tree-data.ts`, one to four levels below the sections, under the pages Mosey already has. Each TraditionalPage parent lists its children at the end of its body ("In this section"). Its articles need seed-modeling's Articles hub, so on a brand-new instance they arrive on the second run |
+| 3 | `seed-nav.ts` | Creates NavigationItem tree + Navigation block (including the page tree's hubs that sit under a Visual Builder section: Insurance, Ways to bank, Industries, Moving Home, Mortgage guides, Ready-made Portfolios, Investment Fees, Legal) |
 | 4 | `seed-modeling.ts` | Authors, articles, case studies, milestones, team members, hub pages, Phase D pages |
 | 5 | `seed-faqs.ts` | 6 FaqItemBlock items + FaqContainerBlock, wired to the FAQs page |
 | 6 | `seed-homepage-variations.ts` | Optional — needs Graph to have indexed the homepage (~60s lag) |
 | 7 | `seed-nav-strategy-demo.ts` | Optional — nav strategy demo pages |
 | 8 | `seed-quotes.ts` | Optional — quote content via Content Source API |
-| 9 | `seed-localization.ts` | Optional — Dutch (nl) versions of all pages, navigation, and FAQs. Translates via the exact-match dictionary in `scripts/translations-nl.ts`; needs Graph to have indexed everything above, so re-run individually after ~60s on a fresh seed |
+| 9 | `seed-localization.ts` | Optional, with `--localize` — Dutch (`--locale=nl`) and Swedish (`--locale=sv`) versions of every page in the site's tree, the shared blocks they reference, and the chrome (navigation, footer, settings, banner, FAQs). See "Localization" below |
 
 Steps 6-9 are optional: if they fail (usually Graph lag on a fresh seed), the runner warns and continues. Re-run them individually after ~60s if needed.
 
 **seed-nav must run before seed-faqs** — seed-faqs Part 3 looks up the FAQs page in Graph to wire the FAQ container to it. The FAQs page is created by seed-nav. Running them out of order causes a warning ("FAQs page not found in Graph") and skips the wiring; re-run `npx tsx scripts/seed-faqs.ts` after seed-nav completes.
+
+### Localization (`seed-localization.ts`)
+
+`npx tsx scripts/seed-localization.ts --localize --locale=sv` (or `nl`). Swedish is on every instance; to add a language, enable it (`POST /v1/locales`, or Settings > Languages) and add a dictionary next to `translations-nl.ts` / `translations-sv.ts`.
+
+- **Dictionaries are exact-match.** Each EN string the seeds write is a key; anything missing stays English and prose misses are listed at the end of the run. Rich-text bodies are translated segment by segment (the text between tags), so a body built from dictionary strings needs no key of its own. The 80 bulk articles come from templates in `translations-sv-bulk.ts`, which repeats `seed-bulk-content.ts`'s English templates: change both together.
+- **`--collect=<file>` writes every string the dictionary would need and changes nothing.** Run it on `personal` after changing seed copy to find the new strings.
+- **Only the type's localized properties are sent.** A shared property in a non-primary locale is a 400 ("Non-localizable property must be changed through primary locale"), and which properties are localized differs per instance (`TraditionalPage.mainContent` is on joshCMS only), so the script reads `GET /v1/contenttypes/{key}` rather than the code.
+- **Pages come from the site's own container tree** (Management API), never a bare Graph query, so another site on the same CMS (Dylan's on joshCMS) is never touched. A page with no dictionary hit is someone's own: it and what it references are left alone.
+- **Every shared block a translated page references gets a version in the locale, translated or not.** Graph resolves references in the page's language with no fallback, so a block without one vanishes from the translated page.
+- The EN route segment is kept, so `/sv/personal/credit-cards/` mirrors `/personal/credit-cards/` and the locale menu (`buildLocaleUrl`) can swap the prefix. Links inside page content (cards, calls to action, rich text) get the page's locale prefix from `requestLocale.ts`.
+- Idempotent: an item with a published version in the locale is skipped (a stranded draft is published instead). `--limit=N` runs on the first N items only.
+
+### Rolling out the page tree and Swedish - `page-tree-instances.ts`
+
+`npx tsx scripts/page-tree-instances.ts [--only=id,id] [--skip-tree]` runs `seed-page-tree`, `seed-nav`, a 90-second wait for Graph, then `seed-localization --locale=sv` on each instance, without the full runner (whose `seed-content` step rewrites the section pages).
+
+- **Section names drift per instance.** Where the CMS made the section segments from their names, the sections are `/personal-banking/`, `/about-mosey/` and `/help--support/` (joshCMS, harryNewCMS, mostinNewCMS, kastleNewCMS, toddCMS), and joshCMS puts the whole site under `/en/`. `seed-page-tree` and `seed-nav` look pages up by the canonical path (`/personal/...`) and link to the path the instance really serves. Before 2026-12-01 `seed-nav` couldn't, which is why those instances' Personal, About and Help nav items had no link.
+- **Approval workflows** on kastleNewCMS and toddCMS leave new pages and Swedish versions as drafts for a reviewer.
+- **Run instances a minute apart, not all at once.** The token endpoint rate-limits; `getManagementToken()` shares one request per process and retries a 429, and `apiFetch` abandons a request after 60 s and retries a dropped connection.
 
 ### Expected warnings on a clean seed run
 

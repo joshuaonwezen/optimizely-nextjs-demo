@@ -2,14 +2,17 @@ import { cacheTag } from "next/cache";
 import { CACHE_TAGS, cachePublishedContent, cachedQueryFailed } from "@/lib/optimizely/cacheProfile";
 import { graphClient } from "@/lib/optimizely/graphClient";
 
-// Every published page URL. Feeds generateStaticParams() in the catch-all route
-// and app/sitemap.ts.
+// Every published page URL. Feeds app/sitemap.ts and, capped, generateStaticParams() in the
+// catch-all route. Graph returns at most 100 items per request (a higher limit is a 400), so
+// the pages are read 100 at a time with the cursor.
 export const GET_ALL_PAGE_PATHS_QUERY = /* GraphQL */ `
-  query GetAllPagePaths {
+  query GetAllPagePaths($cursor: String) {
     _Page(
       limit: 100
+      cursor: $cursor
       where: { _metadata: { url: { default: { exist: true } } } }
     ) {
+      cursor
       items {
         _metadata {
           url {
@@ -22,8 +25,12 @@ export const GET_ALL_PAGE_PATHS_QUERY = /* GraphQL */ `
   }
 `;
 
+// A runaway cursor can't read more than this many pages.
+const MAX_REQUESTS = 30;
+
+type PagePathItem = { _metadata?: { url?: { default?: string | null } | null } | null } | null;
 type AllPagePathsResult = {
-  _Page?: { items?: Array<{ _metadata?: { url?: { default?: string | null } | null } | null } | null> };
+  _Page?: { cursor?: string | null; items?: PagePathItem[] };
 };
 
 async function fetchAllPagePaths(): Promise<AllPagePathsResult> {
@@ -31,9 +38,17 @@ async function fetchAllPagePaths(): Promise<AllPagePathsResult> {
   cacheTag(CACHE_TAGS.page);
   cachePublishedContent();
 
-  // request() takes variables as a required positional - pass {}, not undefined.
   try {
-    return await graphClient().request(GET_ALL_PAGE_PATHS_QUERY, {});
+    const items: PagePathItem[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < MAX_REQUESTS; i++) {
+      const page: AllPagePathsResult = await graphClient().request(GET_ALL_PAGE_PATHS_QUERY, cursor ? { cursor } : {});
+      const batch = page._Page?.items ?? [];
+      items.push(...batch);
+      if (batch.length < 100 || !page._Page?.cursor) break;
+      cursor = page._Page.cursor;
+    }
+    return { _Page: { items } };
   } catch (error) {
     return cachedQueryFailed("fetchAllPagePaths", error);
   }
