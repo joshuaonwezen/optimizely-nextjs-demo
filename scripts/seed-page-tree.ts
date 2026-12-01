@@ -23,7 +23,7 @@ import {
 } from "./_shared";
 import { PAGE_TREE, PAGE_TREE_LABELS, isCatalogId, treeKey, type TreePage } from "./page-tree-data";
 import { termsForUrl } from "./taxonomy-tree";
-import { termUri } from "./_taxonomy";
+import { listAllTerms, termUri } from "./_taxonomy";
 
 // seed-content's shared call to action, which every product page ends with.
 const SHARED_CTA_KEY = "fbca0000000000000000000000000002";
@@ -138,9 +138,22 @@ async function repairCtaLink(currentAccountKey: string | undefined): Promise<voi
   }
 }
 
+// The category terms this instance has (seed-categories hasn't run everywhere). A term it lacks
+// fails the whole patch.
+let knownTerms = new Set<string>();
+
+/** Whether the item has a pending (unpublished) version in this locale: a page waiting for
+ * approval. Patching it again would stack another draft on the reviewer's pile. */
+async function hasPendingVersion(key: string): Promise<boolean> {
+  const { ok, body } = await cms(`/${key}/locales/en?pageSize=10`);
+  const versions = ok ? ((body as { items?: Array<{ status?: string }> }).items ?? []) : [];
+  const published = versions.findIndex((v) => v.status === "published");
+  return published !== 0;
+}
+
 async function assignCategories(key: string, url: string, label: string): Promise<void> {
-  const terms = termsForUrl(url);
-  if (terms.length === 0) return;
+  const terms = termsForUrl(url).filter((t) => knownTerms.has(t));
+  if (terms.length === 0 || (await hasPendingVersion(key))) return;
   try {
     await patchPublishedPageProperties(key, { categories: terms.map(termUri) });
   } catch (err) {
@@ -157,6 +170,7 @@ async function main() {
   console.log(`  ${existing.size - 1} pages found`);
 
   for (const key of Object.values(AUTHOR_KEYS)) if ((await cms(`/${key}`)).ok) authorsFound.add(key);
+  knownTerms = new Set((await listAllTerms().catch(() => [])).map((t) => t.key));
   const ctaExists = (await cms(`/${SHARED_CTA_KEY}`)).ok;
   if (!ctaExists) console.warn("  [warn] the shared call to action is missing; pages are created without it");
   else await repairCtaLink(existing.get("/personal/current-account/")?.key);
@@ -239,6 +253,10 @@ async function main() {
     const url = (c: TreePage) => existing.get(paths.get(c.id)!)!.url;
     const hrefs = children.map((c) => `href="${url(c)}"`);
     if (hrefs.every((h) => listed.includes(h)) && (listed.match(/href="/g) ?? []).length === hrefs.length) continue;
+    if (await hasPendingVersion(parent.key)) {
+      console.log(`  [pending] ${parentPath}: a version is waiting for approval; not patched again`);
+      continue;
+    }
     const list = CHILD_LIST_MARKER + "\n" + children
       .map((c) => `<h3><a href="${url(c)}">${html(c.name)}</a></h3>\n<p>${html(c.intro)}</p>`)
       .join("\n");

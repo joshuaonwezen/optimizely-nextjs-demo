@@ -1010,7 +1010,13 @@ export async function patchPublishedPageProperties(
     }),
   });
   if (!patchRes.ok) {
-    throw new Error(`PATCH ${key}/versions/${version}: ${patchRes.status} ${(await patchRes.text()).slice(0, 200)}`);
+    const detail = (await patchRes.text()).slice(0, 200);
+    // Don't leave the draft created above behind: it holds none of the item's properties.
+    await apiFetch(`${CONTENT_ENDPOINT}/${key}/versions/${version}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => undefined);
+    throw new Error(`PATCH ${key}/versions/${version}: ${patchRes.status} ${detail}`);
   }
 
   const pubRes = await apiFetch(`${CONTENT_ENDPOINT}/${key}/versions/${version}:publish`, {
