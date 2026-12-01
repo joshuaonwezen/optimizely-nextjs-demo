@@ -964,20 +964,22 @@ export async function patchPublishedPageProperties(
 ): Promise<void> {
   const token = await getManagementToken();
 
-  // Read the current version's displayName + routeSegment so the new draft keeps
-  // them, and its properties so the merge below cannot drop them.
-  const curRes = await apiFetch(`${CONTENT_ENDPOINT}/${key}/locales/${locale}?pageSize=1`, {
+  // Read the published version's displayName + routeSegment so the new draft keeps
+  // them, and its properties so the merge below cannot drop them. The published one,
+  // not the newest: a newer draft can be a failed patch that holds no properties.
+  const curRes = await apiFetch(`${CONTENT_ENDPOINT}/${key}/locales/${locale}?pageSize=10`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!curRes.ok) throw new Error(`GET locales/${locale} for ${key}: ${curRes.status}`);
   const curData = (await curRes.json()) as {
     items?: Array<{
+      status?: string;
       displayName?: string;
       routeSegment?: string;
       properties?: Record<string, unknown>;
     }>;
   };
-  const cur = curData.items?.[0];
+  const cur = curData.items?.find((v) => v.status === "published") ?? curData.items?.[0];
   // Already in PropertyData ({ value: ... }) form, the same shape wrapProps emits.
   const existingProps = cur?.properties ?? {};
 

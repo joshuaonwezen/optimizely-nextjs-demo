@@ -239,9 +239,13 @@ async function main() {
   }
   for (const [parentPath, children] of parents) {
     const parent = existing.get(parentPath)!;
-    const { ok, body } = await cms(`/${parent.key}/locales/en?pageSize=1`);
-    const current = ok
-      ? ((body as { items?: Array<{ properties?: { body?: { value?: { html?: string } } } }> }).items?.[0]?.properties?.body?.value?.html ?? "")
+    // The published body: a newer draft can be a failed patch with no properties at all.
+    const { ok, body } = await cms(`/${parent.key}/locales/en?pageSize=10`);
+    const versions = ok
+      ? ((body as { items?: Array<{ status?: string; properties?: { body?: { value?: { html?: string } } } }> }).items ?? [])
+      : null;
+    const current = versions
+      ? ((versions.find((v) => v.status === "published") ?? versions[0])?.properties?.body?.value?.html ?? "")
       : null;
     if (current === null) {
       console.warn(`  [warn] ${parentPath}: could not read its body`);
