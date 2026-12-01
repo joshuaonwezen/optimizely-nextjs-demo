@@ -178,7 +178,7 @@ export async function middleware(request: NextRequest) {
       : null;
     // Sorted by variationKey for a stable cache key, then capped as a safety backstop.
     const activeDecisions = cmsDecisions
-      .filter((d) => decisionApplies(d.variables, pathname, page))
+      .filter((d) => decisionApplies(d.variables, page))
       .sort((a, b) => (a.variationKey as string).localeCompare(b.variationKey as string))
       .slice(0, MAX_CMS_VARIATIONS);
 

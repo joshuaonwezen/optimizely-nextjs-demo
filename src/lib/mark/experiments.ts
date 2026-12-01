@@ -1,10 +1,9 @@
 import "server-only";
 import { fetchDatafile } from "@/lib/optimizely/datafile";
-import { CONTROL_VARIATION_KEY, FLAG_VAR_SEP, routeMatches } from "@/lib/optimizely/variationPath";
+import { CONTROL_VARIATION_KEY, FLAG_VAR_SEP } from "@/lib/optimizely/variationPath";
 import {
   CMS_CONTENT_VARIABLE,
   CMS_FLAG_VARIABLE,
-  CMS_ROUTE_VARIABLE,
   parseContentTargets,
   targetsPage,
   type PageIdentity,
@@ -13,7 +12,7 @@ import { isWxVariation, WX_VARIATION_PREFIX } from "@/lib/optimizely/wxVariation
 import { keysMissingFromCms } from "./cms";
 import { summarizeResults, type RawResults, type ResultsSummary, type RuleVariation } from "./experimentResults";
 import { markGraph } from "./graph";
-import { isThisSite, resolvePage, type PageRef } from "./pages";
+import { isThisSite, type PageRef } from "./pages";
 import { changedFields, visibleText, type FieldChange } from "./text";
 
 // What a page's experiments look like from both sides: the CMS variations an editor
@@ -102,8 +101,6 @@ export interface CmsRule {
   status: RuleStatus;
   /** The flag's cms_content: the page(s) it targets, as `key:locale@host` entries. */
   content: string;
-  /** Legacy: the flag's cms_route, used only when it has no cms_content. */
-  route: string;
   variations: RuleVariation[];
   audiences: string[];
   daysRunning: number | null;
@@ -159,7 +156,6 @@ function rulesFromDatafile(datafile: Datafile): CmsRule[] {
     // Container), which has no page variations to write.
     if (marker?.type !== "boolean" || marker.defaultValue !== "true") continue;
     const content = (flag.variables?.find((variable) => variable.key === CMS_CONTENT_VARIABLE)?.defaultValue ?? "").trim();
-    const route = (flag.variables?.find((variable) => variable.key === CMS_ROUTE_VARIABLE)?.defaultValue ?? "").trim();
 
     const consider = (rule: DatafileRule, kind: CmsRule["kind"]) => {
       if (rule.status && rule.status !== "Running") return;
@@ -172,7 +168,6 @@ function rulesFromDatafile(datafile: Datafile): CmsRule[] {
         kind,
         status: "running",
         content,
-        route,
         variations: served.map((variation) => ({ key: variation.key, name: variation.key, id: variation.id })),
         audiences: audienceNames(datafile, rule.audienceIds),
         daysRunning: null,
@@ -228,7 +223,7 @@ function ruleStatus(detail: FxRuleDetail, environmentOn: boolean): RuleStatus {
 // Every rule of every CMS flag, running or ended, with names and result ids. A CMS
 // flag carries the boolean marker with default "true"; the FX Experiments extension
 // always sets the marker and the content target as defaults.
-async function rulesFromApi(datafile: Datafile, covers: (target: RuleTarget) => boolean): Promise<CmsRule[]> {
+async function rulesFromApi(datafile: Datafile, covers: (content: string) => boolean): Promise<CmsRule[]> {
   const project = datafile.projectId ?? "";
   const environment = datafile.environmentKey ?? "production";
   const rules: CmsRule[] = [];
@@ -237,8 +232,7 @@ async function rulesFromApi(datafile: Datafile, covers: (target: RuleTarget) => 
     const marker = flag.variable_definitions?.[CMS_FLAG_VARIABLE];
     if (marker?.type !== "boolean" || marker.default_value !== "true") continue;
     const content = (flag.variable_definitions?.[CMS_CONTENT_VARIABLE]?.default_value ?? "").trim();
-    const route = (flag.variable_definitions?.[CMS_ROUTE_VARIABLE]?.default_value ?? "").trim();
-    if (!covers({ content, route })) continue;
+    if (!covers(content)) continue;
 
     const env = flag.environments?.[environment];
     const details = env?.rules_detail ?? [];
@@ -259,7 +253,6 @@ async function rulesFromApi(datafile: Datafile, covers: (target: RuleTarget) => 
         kind,
         status: ruleStatus(detail, Boolean(env?.enabled)),
         content,
-        route,
         variations,
         audiences: audienceNames(datafile, detail.audience_ids),
         daysRunning: detail.days_running ?? null,
@@ -279,26 +272,14 @@ interface LoadedRules {
   notes: string[];
 }
 
-/** Which page(s) a rule's flag changes: its content target, or for older flags its route. */
-type RuleTarget = Pick<CmsRule, "content" | "route">;
-
-// The same test middleware makes (decisionApplies), for a page known by key rather than
-// by request path: a content target must name the page; without one, the legacy route
-// must cover one of the paths visitors request it at.
-function ruleCovers(target: RuleTarget, page: PageIdentity, paths: string[]): boolean {
-  const targets = parseContentTargets(target.content);
-  if (targets.length > 0) return targetsPage(targets, page);
-  return target.route !== "" && paths.some((path) => routeMatches(path, target.route));
-}
-
-async function loadRules(covers: (target: RuleTarget) => boolean): Promise<LoadedRules> {
+async function loadRules(covers: (content: string) => boolean): Promise<LoadedRules> {
   const datafile = await loadDatafile();
   if (!datafile) {
     return { rules: [], complete: false, notes: ["Could not read the Feature Experimentation datafile, so no tests are listed."] };
   }
   if (!fxToken()) {
     return {
-      rules: rulesFromDatafile(datafile).filter((rule) => covers(rule)),
+      rules: rulesFromDatafile(datafile).filter((rule) => covers(rule.content)),
       complete: false,
       notes: [
         "OPTIMIZELY_FX_API_TOKEN is not set on this site, so only running tests are listed and their results cannot be read. " +
@@ -311,7 +292,7 @@ async function loadRules(covers: (target: RuleTarget) => boolean): Promise<Loade
   } catch (error) {
     console.error("[mark] could not list Feature Experimentation rules:", error);
     return {
-      rules: rulesFromDatafile(datafile).filter((rule) => covers(rule)),
+      rules: rulesFromDatafile(datafile).filter((rule) => covers(rule.content)),
       complete: false,
       notes: ["The Feature Experimentation API could not be reached, so only running tests are listed, without results."],
     };
@@ -428,14 +409,6 @@ function hostOf(base: string | null): string | null {
   } catch {
     return null;
   }
-}
-
-// The paths a visitor can request this page at. The site answers an English page
-// with and without the /en prefix, and a rule's route is matched against either.
-function visitorPaths(path: string): string[] {
-  const clean = path.replace(/\/+$/, "") || "/";
-  const bare = clean.replace(/^\/en(?=\/|$)/, "") || "/";
-  return [...new Set([clean, bare])];
 }
 
 interface CopyDiff {
@@ -681,11 +654,11 @@ export async function getExperimentBrief(ref: PageRef, options: BriefOptions) {
     return { error: `'${originalRow.name}' is still in the search index but is not a page in the CMS, so it cannot have variations.` };
   }
 
-  const paths = originalRow.path ? visitorPaths(originalRow.path) : [];
+  // The same test middleware makes (decisionApplies): the flag's target names this page.
   const identity: PageIdentity = { key: ref.contentKey.toLowerCase(), locale, host: hostOf(originalRow.base) };
   const [originalDocument, loaded] = await Promise.all([
     versionDocument(ref.contentKey, locale, originalRow),
-    loadRules((target) => ruleCovers(target, identity, paths)),
+    loadRules((content) => targetsPage(parseContentTargets(content), identity)),
   ]);
   const original = { row: originalRow, document: originalDocument };
 
@@ -708,7 +681,6 @@ export async function getExperimentBrief(ref: PageRef, options: BriefOptions) {
     kind: rule.kind,
     status: rule.status,
     content: rule.content,
-    route: rule.route,
     variations: rule.variations.map((variation) => variation.key),
     audiences: rule.audiences,
     daysRunning: rule.daysRunning,
@@ -759,24 +731,13 @@ export async function listExperiments(options: ListOptions) {
   const refs = new Map<string, PageRef>();
   // A content target names its page outright. One for another site (another CMS instance
   // shares the FX project) is left out; a key this CMS doesn't have drops out below,
-  // where its brief comes back as an error.
+  // where its brief comes back as an error. A flag with no target names no page.
   for (const rule of experiments) {
     for (const target of parseContentTargets(rule.content)) {
       if (target.host && !isThisSite(`https://${target.host}`)) continue;
       const locale = target.locale ?? "en";
       refs.set(`${target.key}:${locale}`, { contentKey: target.key, locale });
     }
-  }
-
-  // Legacy flags name a route instead.
-  const routes = [...new Set(experiments.filter((rule) => !parseContentTargets(rule.content).length).map((rule) => rule.route))];
-  const unresolved: string[] = [];
-  for (const route of routes) {
-    // "/help, /en/help" names one page twice; "/products/*" and "" name no single page.
-    const entry = route.split(",").map((part) => part.trim()).find((part) => part && !part.endsWith("*"));
-    const ref = entry ? await resolvePage(entry) : null;
-    if (ref) refs.set(`${ref.contentKey}:${ref.locale ?? "en"}`, ref);
-    else unresolved.push(route || "(every page)");
   }
 
   const briefs = await Promise.all(
@@ -786,7 +747,6 @@ export async function listExperiments(options: ListOptions) {
 
   return {
     ...(loaded.notes.length > 0 ? { notes: loaded.notes } : {}),
-    ...(unresolved.length > 0 ? { routesWithoutOnePage: unresolved } : {}),
     tests: pages.flatMap((brief) =>
       brief.tests.map((test) => ({
         page: brief.page.name,

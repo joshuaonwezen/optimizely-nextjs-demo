@@ -261,7 +261,7 @@ const EXTENSIONS = [
     settings: "FX token with write access and the site's SDK key; a CMS API client (write access to end tests)",
     perInstance: "-",
     reuse: "convention",
-    expects: "A front end that serves CMS variations by FX decision: the CMS variation name is the FX variation key, the cms_flag and cms_route flag variables say where, and the original page counts as the control arm.",
+    expects: "A front end that serves CMS variations by FX decision: the CMS variation name is the FX variation key, the cms_flag and cms_content flag variables say which page (by content key), and the original page counts as the control arm.",
     elsewhere: "Build that into the front end (the Feature Experimentation demo shows this site's version); the repo's docs/site-contract.md lists every rule. The extension needs only credentials, and a site with different variable names changes one object in its code.",
   },
   {
@@ -285,7 +285,7 @@ const EXTENSIONS = [
     settings: "GA4 property ID and service account key; FX token (read) and the site's SDK key - each optional",
     perInstance: "-",
     reuse: "partial",
-    expects: "GA4 that records page paths - nothing site-specific. The experiments half reads the site's FX datafile and finds flags by this site's cms_flag and cms_route variables, per-variation values included.",
+    expects: "GA4 that records page paths - nothing site-specific. The experiments half reads the site's FX datafile and finds flags whose cms_flag and cms_content variables name the open page, per-variation values included.",
     elsewhere: "The GA4 half works as it is. For experiments, use the same flag variables, or change pageExperiments() to however your flags name their pages.",
   },
   {
@@ -384,19 +384,19 @@ ocp directory install acme_link_checker@0.0.1-dev.1 --scope <your-cms-instance-u
 const FX_FACTS = [
   {
     title: "CMS variations in, FX experiment out",
-    body: "The sidebar reads the open page's variations through the CMS REST API, then creates the FX flag, one FX variation per CMS variation plus control, and an A/B rule with traffic, audiences (picked by name) and metrics. Flag key, name and route are suggested and tucked under Advanced.",
+    body: "The sidebar reads the open page's variations through the CMS REST API, then creates the FX flag, one FX variation per CMS variation plus control, and an A/B rule with traffic, audiences (picked by name) and metrics. Flag key and name are suggested and tucked under Advanced; the page target is the open page itself.",
   },
   {
     title: "Variable defaults, overrides read too",
-    body: "cms_flag and cms_route are set as flag variable defaults, so a variation added later in the FX UI is still picked up by the site's middleware. A flag that sets them per variation instead (savings_offer does) is read correctly, because the extension takes the effective value from each variation.",
+    body: "cms_flag and cms_content are set as flag variable defaults, so a variation added later in the FX UI is still picked up by the site's middleware. A flag that sets them per variation instead (savings_offer does) is read correctly, because the extension takes the effective value from each variation.",
   },
   {
-    title: "Routes for every URL of the page",
-    body: "The middleware compares the raw request path, and English pages answer at both /savings and /en/savings. The suggested route covers both forms, and the panel flags a route that misses one, with a one-click fix. That is how cms_personal_banking, created as /en/personal-banking, would have been caught.",
+    title: "The page by content key, not by URL",
+    body: "cms_content names the page as key:locale@host: its content key, its language version and the site that serves it. The middleware resolves each request to a page and applies the flag only there, so /savings and /en/savings are one page, a renamed URL keeps its test, and a test made on joshCMS stays off the other sites sharing the FX project. The host is there because content keys are unique per CMS instance only. A linked flag that names another page gets a one-click Target this page.",
   },
   {
     title: "A checklist before Start",
-    body: "The page and every variation in the test must be published: a draft arm would show visitors the original page while counting them as the variation. The backend refuses to start until they are. It also warns about a missing metric, a route that misses a URL, other tests or personalization on the page, and wx_ variations.",
+    body: "The page and every variation in the test must be published: a draft arm would show visitors the original page while counting them as the variation. The backend refuses to start until they are. It also warns about a missing metric, a flag that doesn't target this page, other tests or personalization on the page, and wx_ variations.",
   },
   {
     title: "control is the original page",
@@ -408,7 +408,7 @@ const FX_FACTS = [
   },
   {
     title: "Personalization counts as a clash",
-    body: "The site buckets a visitor into every CMS flag whose route covers the page, but the page shows one variation. So a running test on an overlapping route and a targeted delivery both count: the homepage persona deliveries on / and /en would otherwise take control visitors away from a homepage test. The panel names them and the button becomes Start anyway.",
+    body: "The site buckets a visitor into every CMS flag that targets the page, but the page shows one variation. So another running test on the same page and a targeted delivery both count: the homepage persona deliveries would otherwise take control visitors away from a homepage test. The panel names them and the button becomes Start anyway.",
   },
   {
     title: "Results in the panel",
@@ -428,7 +428,7 @@ const FX_FACTS = [
   },
   {
     title: "A link is the extension's own record",
-    body: "One row per page and locale in the install's OCP key-value store: flag, rule, environment, route, and how the test ended. Link existing flag picks from the project's CMS flags and changes nothing in FX. The site never reads links - visitors are served from FX decisions alone, so unlinking changes nothing for them.",
+    body: "One row per page and locale in the install's OCP key-value store: flag, rule, environment, FX project, the content target it wrote, and how the test ended. Link existing flag picks from the project's CMS flags and changes nothing in FX. The site never reads links - visitors are served from FX decisions alone, so unlinking changes nothing for them.",
   },
   {
     title: "Checked input, logged changes",
@@ -444,10 +444,10 @@ const FX_FLAG_SNIPPET = `public async createFlag(
   flagKey: string,
   name: string,
   description: string,
-  route: string,
+  content: string, // the open page: key:locale@host
   profile: SiteProfile,
 ): Promise<FxFlag> {
-  const {markerVariable, routeVariable} = profile;
+  const {markerVariable, contentVariable} = profile;
   const flag = await this.request<FxFlag>('Create flag', \`\${this.flagsBase}/flags\`, {
     method: 'POST',
     body: JSON.stringify({
@@ -456,7 +456,7 @@ const FX_FLAG_SNIPPET = `public async createFlag(
       description,
       variable_definitions: {
         [markerVariable]: {key: markerVariable, type: 'boolean', default_value: 'true'},
-        [routeVariable]: {key: routeVariable, type: 'string', default_value: route},
+        [contentVariable]: {key: contentVariable, type: 'string', default_value: content},
       },
     }),
   });
@@ -529,7 +529,7 @@ const SHARE_CHECK_SNIPPET = `export async function checkLink(deps: Deps, ref: Co
 const PERFORMANCE_FACTS = [
   {
     title: "Experiments without a site API",
-    body: "The site's FX datafile (read from the SDK key) gives the running rules on flags whose cms_flag and cms_route - defaults or per-variation values - make them serve the page, checked for both /page and /en/page like the middleware sees them; the Flags API list adds names and paused experiments. Results come from GET /v2/experiments/{layer_experiment_id}/results, shown with the FX extension's own results table.",
+    body: "The site's FX datafile (read from the SDK key) gives the running rules on flags whose cms_flag and cms_content - defaults or per-variation values - name the open page by content key, language and site, like the middleware applies them; the Flags API list adds names and paused experiments. Results come from GET /v2/experiments/{layer_experiment_id}/results, shown with the FX extension's own results table.",
   },
   {
     title: "GA4 through a service account",
@@ -549,32 +549,25 @@ const PERFORMANCE_FACTS = [
   },
 ];
 
-const PERFORMANCE_ROUTE_SNIPPET = `/**
- * Whether a flag's cms_route covers \`path\`, by the rules of routeMatches() in the
- * site's middleware: comma-separated entries, "/*" for everything, "/x/*" for a prefix
- * (including "/x" itself), otherwise exact. An empty route covers every path.
+const PERFORMANCE_TARGET_SNIPPET = `/**
+ * Whether a flag's cms_content names the open page: comma-separated "key:locale@host"
+ * entries, locale and host optional. The site's middleware applies flags by the same rule.
  */
-export function routeMatches(path: string, cmsRoute: string | null | undefined): boolean {
-  if (!cmsRoute || !cmsRoute.trim()) return true;
-  const clean = path.replace(/\\/$/, '') || '/';
-  return cmsRoute.split(',').some((raw) => {
-    const entry = raw.trim();
-    if (!entry) return false;
-    if (entry === '/*') return true;
-    if (entry.endsWith('/*')) {
-      const prefix = entry.slice(0, -2).replace(/\\/$/, '') || '/';
-      return clean === prefix || clean.startsWith(\`\${prefix}/\`);
-    }
-    return clean === (entry.replace(/\\/$/, '') || '/');
-  });
+export function appliesTo(content: string, page: PageIdentity): boolean {
+  return parseContentTargets(content).some(
+    (t) =>
+      t.key === page.key &&
+      (!t.locale || t.locale.toLowerCase() === page.locale.toLowerCase()) &&
+      (!t.host || t.host === page.host),
+  );
 }`;
 
-const PERFORMANCE_RULES_SNIPPET = `export function pageExperiments(flags: FxFlagListItem[], cfg: FxConfig, path: string): ExperimentWithoutResults[] {
+const PERFORMANCE_RULES_SNIPPET = `export function pageExperiments(flags: FxFlagListItem[], cfg: FxConfig, page: PageIdentity): ExperimentWithoutResults[] {
   const found = flags.flatMap((flag) => {
     const env = flag.environments?.[cfg.environmentKey];
     const cmsFlag = flag.variable_definitions?.[CMS_FLAG_VARIABLE]?.default_value;
-    const route = flag.variable_definitions?.[CMS_ROUTE_VARIABLE]?.default_value ?? '';
-    if (flag.archived || !env || String(cmsFlag).toLowerCase() !== 'true' || !routeMatches(path, route)) return [];
+    const content = flag.variable_definitions?.[CMS_CONTENT_VARIABLE]?.default_value ?? '';
+    if (flag.archived || !env || String(cmsFlag).toLowerCase() !== 'true' || !appliesTo(content, page)) return [];
     return (env.rules_detail ?? [])
       .filter((rule) => EXPERIMENT_RULE_TYPES.has(rule.type) && rule.status !== 'archived')
       .map(
@@ -986,7 +979,7 @@ const PUBLISH_FACTS = [
 const TESTING_FACTS = [
   {
     title: "yarn validate in every repo",
-    body: "Lint, typecheck, unit tests, the build and ocp-app-sdk validate. The unit tests cover the pure parts: route matching, the traffic split, the share signature, the catalog mapping, hex parsing and contrast, link collection, redirect loops and chains, field comparison, and the settings forms.",
+    body: "Lint, typecheck, unit tests, the build and ocp-app-sdk validate. The unit tests cover the pure parts: content-target matching, the traffic split, the share signature, the catalog mapping, hex parsing and contrast, link collection, redirect loops and chains, field comparison, and the settings forms.",
   },
   {
     title: "Live suites against the real APIs",
@@ -994,7 +987,7 @@ const TESTING_FACTS = [
   },
   {
     title: "Held to the site's own code",
-    body: "Where an extension repeats logic the site owns, it is kept in step with it: Share preview's test pins a signature produced by src/lib/preview/shareLink.ts, Page performance copies the middleware's routeMatches, Redirects copies matchRedirect() and getRedirectRules(), and the site's src/lib/color.ts mirrors the color picker's readableText.",
+    body: "Where an extension repeats logic the site owns, it is kept in step with it: Share preview's test pins a signature produced by src/lib/preview/shareLink.ts, the FX extension and Page performance copy the middleware's content-target matcher (src/lib/optimizely/cmsContent.ts), Redirects copies matchRedirect() and getRedirectRules(), and the site's src/lib/color.ts mirrors the color picker's readableText.",
   },
   {
     title: "Property editors need a real CMS",
@@ -1502,7 +1495,7 @@ export default function CmsUiExtensionsDemoPage() {
             <Pipeline
               steps={[
                 { label: "CMS variations", sub: "made in the dropdown" },
-                { label: "FX flag", sub: "cms_flag + cms_route" },
+                { label: "FX flag", sub: "cms_flag + cms_content" },
                 { label: "Variations", sub: "control + one per CMS variation", highlight: true },
                 { label: "A/B rule", sub: "traffic, audience, metrics" },
                 { label: "Results", sub: "fetch_results_ui_url" },
@@ -1529,7 +1522,7 @@ export default function CmsUiExtensionsDemoPage() {
               so the panel never shows stale state.
             </p>
             <div className="flex flex-wrap gap-2">
-              {["getStatus", "createExperiment", "syncVariations", "removeVariations", "setMetrics", "setTraffic", "setAudiences", "setRunning", "setRoute", "endExperiment", "deleteVariations", "archiveFlag", "linkExisting", "unlink", "listEvents", "createEvent", "listAudiences", "listCmsFlags", "listExperiments", "forgetLink"].map((a) => (
+              {["getStatus", "createExperiment", "syncVariations", "removeVariations", "setMetrics", "setTraffic", "setAudiences", "setRunning", "targetPage", "endExperiment", "deleteVariations", "archiveFlag", "linkExisting", "unlink", "listEvents", "createEvent", "listAudiences", "listCmsFlags", "listExperiments", "forgetLink", "checkLive", "getSetup", "saveSetup"].map((a) => (
                 <Chip key={a}>{a}</Chip>
               ))}
             </div>
@@ -1610,7 +1603,7 @@ export default function CmsUiExtensionsDemoPage() {
                 { label: "Editor opens a page", sub: "publicUrl gives the path" },
                 { label: "OCP function", sub: "loads both sources independently", highlight: true },
                 { label: "GA4 Data API", sub: "28 days vs the 28 before" },
-                { label: "FX Flags API", sub: "rules whose cms_route covers the path" },
+                { label: "FX Flags API", sub: "rules whose cms_content names the page" },
                 { label: "Sidebar", sub: "traffic + experiment results", highlight: true },
               ]}
             />
@@ -1620,7 +1613,7 @@ export default function CmsUiExtensionsDemoPage() {
 
           <Excerpts
             items={[
-              { code: PERFORMANCE_ROUTE_SNIPPET, language: "ts", label: "src/shared/path.ts (excerpt)" },
+              { code: PERFORMANCE_TARGET_SNIPPET, language: "ts", label: "src/shared/target.ts (excerpt)" },
               { code: PERFORMANCE_RULES_SNIPPET, language: "ts", label: "src/backend/lib/fx.ts (excerpt)" },
             ]}
           />

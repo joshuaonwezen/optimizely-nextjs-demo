@@ -228,12 +228,11 @@ async function CmsPage({
 
   // FX and ODP take precedence over WX - but only when their decision actually applies to
   // THIS page, which means this page has a variation with that name. The presence of a
-  // variation segment is not enough on its own. Middleware now applies a flag only on the
-  // page its cms_content names (an absent target applies nowhere), but a legacy cms_route
-  // flag can still cover pages without its variations, and the ODP fallback sets a
-  // variation from the visitor alone. This used to bite through the route-less `homepage`
-  // flag, which made middleware append `__v_homepage--investments` on pages that have no
-  // `investments` variation at all. Graph then falls back to base via
+  // variation segment is not enough on its own. Middleware applies a flag only on the page
+  // its cms_content names, but the ODP fallback sets a variation from the visitor alone,
+  // and before content targets the `homepage` flag made middleware append
+  // `__v_homepage--investments` on pages that have no `investments` variation at all.
+  // Graph then falls back to base via
   // includeOriginal, so FX changes nothing there - and gating on the segment alone let it
   // silently disable the WX bridge on every page a visitor had browsed (AutoTracker writes
   // demo_persona from the path, so visiting /investments was enough to kill it).

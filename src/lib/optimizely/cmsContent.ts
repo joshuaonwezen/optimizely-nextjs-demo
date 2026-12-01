@@ -1,5 +1,3 @@
-import { routeMatches } from "@/lib/optimizely/variationPath";
-
 // Which CMS page a Feature Experimentation flag changes. A flag names its page by
 // content key in the `cms_content` variable, so a renamed URL, a language prefix or a
 // trailing slash cannot move it, and two flags can only meet on a page by naming it.
@@ -17,8 +15,6 @@ import { routeMatches } from "@/lib/optimizely/variationPath";
 
 export const CMS_FLAG_VARIABLE = "cms_flag";
 export const CMS_CONTENT_VARIABLE = "cms_content";
-// Flags made before cms_content name a route instead. They keep working; see decisionApplies.
-export const CMS_ROUTE_VARIABLE = "cms_route";
 
 export interface ContentTarget {
   key: string;
@@ -62,22 +58,12 @@ export function targetsPage(targets: ContentTarget[], page: PageIdentity): boole
 
 /**
  * Whether a CMS flag's decision applies to this request. `page` is what the request
- * resolves to, or null when that isn't known.
- *
- * A flag with a cms_content target applies on that page only. A flag without one falls
- * back to its cms_route (flags made before cms_content, and the retired FX project's).
- * A flag with neither applies nowhere: an absent route used to mean every page, which
- * is how the `homepage` personas leaked onto every page with a same-named variation.
+ * resolves to, or null when that isn't known. A flag applies only on a page its
+ * cms_content names; a flag with no target applies nowhere.
  */
-export function decisionApplies(
-  variables: Record<string, unknown> | undefined,
-  pathname: string,
-  page: PageIdentity | null
-): boolean {
+export function decisionApplies(variables: Record<string, unknown> | undefined, page: PageIdentity | null): boolean {
   const targets = parseContentTargets(variables?.[CMS_CONTENT_VARIABLE]);
-  if (targets.length > 0) return page !== null && targetsPage(targets, page);
-  const route = variables?.[CMS_ROUTE_VARIABLE];
-  return typeof route === "string" && route.trim() !== "" && routeMatches(pathname, route);
+  return page !== null && targetsPage(targets, page);
 }
 
 /** The first of a request's candidate Graph URLs that one of the known pages has. */
