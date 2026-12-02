@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import type { Metadata } from "next";
+import Link from "next/link";
 import DemoHero from "@/components/demo/DemoHero";
 import CodeBlock from "@/components/demo/CodeBlock";
 import SectionAnchor from "@/components/demo/SectionAnchor";
@@ -17,6 +18,22 @@ const searchQueryTs = fs.readFileSync(
 );
 const searchRouteTs = fs.readFileSync(
   path.join(process.cwd(), "src/app/api/search/route.ts"),
+  "utf8"
+);
+const autocompleteRouteTs = fs.readFileSync(
+  path.join(process.cwd(), "src/app/api/search/autocomplete/route.ts"),
+  "utf8"
+);
+const searchHighlightTs = fs.readFileSync(
+  path.join(process.cwd(), "src/lib/searchHighlight.ts"),
+  "utf8"
+);
+const searchSuggestionsTs = fs.readFileSync(
+  path.join(process.cwd(), "src/lib/searchSuggestions.ts"),
+  "utf8"
+);
+const useSearchSuggestionsTs = fs.readFileSync(
+  path.join(process.cwd(), "src/lib/useSearchSuggestions.ts"),
   "utf8"
 );
 const searchDemoTs = fs.readFileSync(
@@ -142,6 +159,182 @@ query SearchRelevance($query: String!, $fuzzy: Boolean) {
   }
 }`;
 
+const HIGHLIGHT_SNIPPET = `# highlight is an argument on the field you SELECT, next to the _fulltext
+# filter in where. On _fulltext it returns an array: every searchable
+# fragment of the item, with each matched term wrapped in startToken and
+# endToken (the defaults are <em> and </em>).
+#
+# Synonym matches are marked, and so are fuzzy ones as long as the first two
+# letters are right. A hit that only matches on meaning (SEMANTIC ranking)
+# comes back with no marks at all.
+
+query SearchRelevance($query: String!, $fuzzy: Boolean) {
+  _Content(
+    where: { _fulltext: { match: $query, synonyms: [ONE], fuzzy: $fuzzy } }
+    orderBy: { _ranking: RELEVANCE }
+    limit: 10
+  ) {
+    total
+    items {
+      _score
+      _fulltext(highlight: { enabled: true, startToken: "<mark>", endToken: "</mark>" })
+      _metadata {
+        displayName
+        url { default }
+      }
+    }
+  }
+}`;
+
+const HIGHLIGHT_RESPONSE_SNIPPET = `// Graph, for "mortgage" - one item, shortened. The array holds fragments
+// that did not match too, among them the name of a shared block on the page.
+{
+  "_score": 827.2,
+  "_fulltext": [
+    "<mark>Mortgage</mark>",
+    "Shared - Open an account CTA",
+    "biggest financial decision most people make. Mosey's <mark>mortgage</mark> team is here to make it as straightforward as ... before you start house hunting.\\nDedicated <mark>mortgage</mark> advisor\\nA real person calls you after ...",
+    "Find your <mark>mortgage</mark> rate in minutes. Our advisors guide you from first click to key handover."
+  ],
+  "_metadata": { "displayName": "Mortgage", "url": { "default": "/mortgage/" } }
+}
+
+// /api/search, same item - buildHighlight() keeps the fragment that is the
+// title and the first passage that reads like a sentence, as plain segments.
+{
+  "title": "Mortgage",
+  "url": "/mortgage/",
+  "highlight": {
+    "title": [{ "text": "Mortgage", "match": true }],
+    "snippet": [
+      { "text": "… biggest financial decision most people make. Mosey's ", "match": false },
+      { "text": "mortgage", "match": true },
+      { "text": " team is here to make it as straightforward as …", "match": false }
+    ]
+  }
+}`;
+
+const HIGHLIGHT_FIELDS_SNIPPET = `# highlight also works on a single searchable field - but only when the
+# where clause matches on THAT field. With a _fulltext-only filter the same
+# selection returns the plain title and the whole body, unmarked.
+#
+# Each field takes its own tokens, so a snippet can be pure text ("**").
+
+query SearchArticleFields($query: String!) {
+  ArticlePage(
+    where: {
+      _or: [
+        { title:   { match: $query } }
+        { summary: { match: $query } }
+        { body: { html: { match: $query } } }
+      ]
+    }
+    orderBy: { _ranking: RELEVANCE }
+    limit: 10
+  ) {
+    items {
+      title(highlight: { enabled: true })
+      summary(highlight: { enabled: true, startToken: "<mark>", endToken: "</mark>" })
+      body { html(highlight: { enabled: true, startToken: "**", endToken: "**" }) }
+    }
+  }
+}
+
+# "mortgage rates" →
+#   title    "<em>Mortgage rates</em> in 2026: what's actually moving them"
+#   summary  "Headline <mark>rates</mark> make great news. They make terrible ..."
+#   body     "England base **rate** gets most of the headlines, but it's only ..."`;
+
+const HIGHLIGHT_RENDER_SNIPPET = `// A fragment is text from the index, not markup you control: rich text
+// leaves link tags in it, sometimes cut in half ('<a hr'). So the route
+// splits it on the two tokens and the UI renders the segments itself.
+
+// src/app/api/search/route.ts
+highlight: buildHighlight(item._fulltext, item._metadata.displayName),
+// → { title: HighlightSegment[] | null, snippet: HighlightSegment[] | null }
+
+// src/components/ui/HighlightedText.tsx
+<span data-component="HighlightedText">
+  {segments.map((segment, index) =>
+    segment.match ? <mark key={index}>{segment.text}</mark> : segment.text
+  )}
+</span>
+
+// A result row falls back to the plain title, and shows no snippet,
+// when Graph marked nothing (a semantic-only hit).
+{r.highlight.title ? <HighlightedText segments={r.highlight.title} /> : r.title}
+{r.highlight.snippet && <p><HighlightedText segments={r.highlight.snippet} /></p>}`;
+
+const AUTOCOMPLETE_SNIPPET = `# autocomplete sits next to items and facets on a type. Each queryable
+# string field takes (value, limit) and returns matching VALUES from the
+# index - not documents. This is the type-ahead query of the site search:
+# three fields that hold topic-like values, plus URL paths.
+
+query Autocomplete($value: String!, $locale: [Locales]) {
+  ArticlePage(locale: $locale) {
+    autocomplete { tags(limit: 5, value: $value) }
+  }
+  TraditionalPage(locale: $locale) {
+    autocomplete { navLabel(limit: 8, value: $value) }
+  }
+  ConsultantPage(locale: $locale) {
+    autocomplete { expertise(limit: 8, value: $value) }
+  }
+  SEO(locale: $locale) {
+    autocomplete {
+      _metadata { url { default(limit: 6, value: $value) } }
+    }
+  }
+}`;
+
+const AUTOCOMPLETE_RESPONSE_SNIPPET = `// Graph, for value: "mor"
+{
+  "ArticlePage":     { "autocomplete": { "tags": ["mortgage"] } },
+  "TraditionalPage": { "autocomplete": { "navLabel": ["Mortgages"] } },
+  "ConsultantPage":  { "autocomplete": { "expertise": [
+    "Mortgage transfers", "Mortgages", "Overseas mortgages", "Remortgaging"
+  ] } },
+  "SEO": { "autocomplete": { "_metadata": { "url": { "default": [
+    "/about/careers/open-roles/mortgage-adviser-leeds/",
+    "/blogs/when-to-review-your-mortgage/",
+    "/mortgage/"
+  ] } } } }
+}
+
+// /api/search/autocomplete?q=mor - mergeSuggestions() folds the three topic
+// fields into one list: written the way a visitor types, no duplicates,
+// and only values where "mor" starts a word (so not "Remortgaging").
+{
+  "suggestions": ["mortgage", "mortgages", "mortgage transfers", "overseas mortgages"],
+  "tags": ["mortgage"],
+  "paths": ["/about/careers/open-roles/mortgage-adviser-leeds/", "..."]
+}`;
+
+const AUTOCOMPLETE_UI_SNIPPET = `// The search box is an ARIA combobox. useSearchSuggestions() fetches with a
+// 150ms debounce, lets only the newest request answer, and returns the
+// props for both halves: the input and the listbox it controls.
+
+const applySuggestion = useCallback((suggestion: string) => {
+  setQuery(suggestion);
+  runSearch(suggestion);          // a picked suggestion is a finished phrase
+}, [runSearch]);
+
+const typeahead = useSearchSuggestions(applySuggestion);
+
+<input
+  value={query}
+  onChange={(e) => {
+    setQuery(e.target.value);
+    typeahead.suggest(e.target.value);    // → /api/search/autocomplete
+    debouncedSearch(e.target.value);      // → /api/search
+  }}
+  {...typeahead.inputProps}               // role, aria-*, arrow keys + Enter
+/>
+
+{typeahead.suggestions.length > 0 && (
+  <SuggestionList {...typeahead.listProps} typed={query} />
+)}`;
+
 const FILTERED_SNIPPET = `# Combine _fulltext with where clauses to narrow results by type,
 # date range, or any indexed field.
 #
@@ -258,7 +451,7 @@ const PINNED_QUERY_SNIPPET = `# Add pinned: { phrase, collections } alongside wh
 # Graph prepends matching pinned items before organic results (up to 5).
 # Omit collections to evaluate ALL active collections automatically.
 
-query SearchWithPinned($query: String!, $collectionId: String, $fuzzy: Boolean) {
+query SearchWithPinned($query: String!, $collectionId: [String], $fuzzy: Boolean) {
   _Content(
     where: { _fulltext: { match: $query, fuzzy: $fuzzy } }
     orderBy: { _ranking: RELEVANCE }
@@ -359,7 +552,8 @@ async function fetchNavigationCached(locale) {
   return graphClient().request(GET_NAV_QUERY, { locale: [locale] });
 }`;
 
-const EVERYTHING_QUERY_SNIPPET = `# The "kitchen sink" - every search capability on this page, in one request.
+const EVERYTHING_QUERY_SNIPPET = `# The "kitchen sink" - every search capability on this page that shares a
+# query field, in one request (autocomplete runs separately, see #autocomplete).
 # Real production queries rarely turn all of these on at once (each adds a
 # little latency and complexity) - this is here to show they compose freely
 # on the same field, not as a recommended default.
@@ -371,7 +565,7 @@ query SearchEverything(
   $weight: Float!           # semantic blend, see #ranking
   $fuzzy: Boolean           # typo tolerance, see #fuzzy
   $cursor: String           # pagination, see #filtering
-  $collectionId: String     # optional - omit to evaluate all active collections, see #pinned
+  $collectionId: [String]   # optional - omit to evaluate all active collections, see #pinned
 ) {
   ArticlePage(
     where: {
@@ -390,6 +584,7 @@ query SearchEverything(
     items {
       _score
       _track                          # click tracking URL, see #tracking
+      _fulltext(highlight: { enabled: true })                               # see #highlight
       category
       tags
       _itemMetadata { categories }
@@ -486,7 +681,7 @@ export default function SearchDemoPage() {
         title="Search & Filtering"
         description={<>Full-text and semantic search using Optimizely Graph&apos;s{" "}
             <code className="bg-on-brand/10 px-1 rounded font-mono text-sm">_fulltext</code> operator -
-            with live results, ranking modes, and cursor pagination.</>}
+            with live results, ranking modes, highlighted snippets, autocomplete, and cursor pagination.</>}
       />
 
       <div className="max-w-7xl mx-auto px-8 py-16 space-y-20">
@@ -502,7 +697,11 @@ export default function SearchDemoPage() {
             &ldquo;savings&rdquo;, &ldquo;mortgage&rdquo;, &ldquo;team&rdquo;, or &ldquo;FAQ&rdquo;. Switch to
             Semantic mode to see how it finds related content that doesn&apos;t contain the exact phrase.
             Leave <strong>Fuzzy</strong> on and try a typo like &ldquo;morgage&rdquo; or &ldquo;savngs&rdquo;,
-            then toggle it off to see the misspelling return nothing.
+            then toggle it off to see the misspelling return nothing. As you type, the box suggests
+            phrases to search for (<a href="#autocomplete" className="text-brand hover:underline">autocomplete</a>),
+            and each result marks the terms Graph matched in its title and in a passage from the page
+            (<a href="#highlight" className="text-brand hover:underline">highlights</a>). The{" "}
+            <strong>Try</strong> buttons run one query for each behaviour.
           </p>
           <SearchDemo />
         </section>
@@ -660,6 +859,150 @@ export default function SearchDemoPage() {
           </div>
 
           <CodeBlock code={FUZZY_SNIPPET} label="Typo-tolerant relevance search" />
+        </section>
+
+        <section id="highlight">
+          <h2 className="font-display text-2xl font-bold text-on-surface mb-2">
+            Highlighted snippets
+            <SectionAnchor id="highlight" label="#" />
+          </h2>
+          <p className="text-sm text-on-surface-variant mb-6 max-w-3xl leading-relaxed">
+            A result that shows <em>why</em> it matched is easier to judge than a bare title. The{" "}
+            <code className="bg-surface-low px-1 rounded font-mono text-xs">highlight</code> argument on a searchable field returns the
+            matching text in context, with each matched term wrapped in a start and an end token. On{" "}
+            <code className="bg-surface-low px-1 rounded font-mono text-xs">_fulltext</code> it covers every searchable field of the
+            item at once, which is what a site-wide search needs. The search on this site asks for it on
+            every query;{" "}
+            <code className="bg-surface-low px-1 rounded font-mono text-xs">/api/search</code> reduces the answer to a highlighted
+            title and one snippet per result, and the search overlay and the demo above render them.{" "}
+            <a href="https://docs.optimizely.com/graph/docs/highlight" target="_blank" rel="noopener" className="text-brand hover:underline">Highlight docs ↗</a>
+          </p>
+
+          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            {[
+              {
+                label: "Fuzzy and synonyms are marked",
+                note: "\"morgage\" marks \"Mortgage\", and \"home loan\" marks \"mortgage\": the indexed word behind the synonym. A typo in the first two letters (\"mrtgage\") still matches, but unmarked.",
+              },
+              {
+                label: "Semantic-only hits are not",
+                note: "A hit that matches on meaning alone comes back with no tokens: \"university\" finds Student Account, unmarked. Show the title without a snippet rather than an empty one.",
+              },
+              {
+                label: "A field needs its own match",
+                note: "title(highlight) under a _fulltext-only filter returns the plain title, and body.html the whole document. Match on the field itself, or read _fulltext.",
+              },
+              {
+                label: "Fragments are raw material",
+                note: "_fulltext also returns fragments that did not match, the names of the blocks on the page, and link tags from rich text. Filter, then render as text - never as HTML.",
+              },
+            ].map(({ label, note }) => (
+              <div
+                key={label}
+                className="bg-surface-lowest rounded-2xl p-5 border border-ghost-border"
+              >
+                <p className="text-xs font-mono font-semibold text-on-surface mb-2">{label}</p>
+                <p className="text-xs text-on-surface-variant leading-relaxed">{note}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-6 mb-6">
+            <div>
+              <p className="text-xs font-medium text-on-surface-variant mb-2">Ask for highlights on _fulltext</p>
+              <CodeBlock code={HIGHLIGHT_SNIPPET} label="highlight argument on the selected field" />
+            </div>
+            <div>
+              <p className="text-xs font-medium text-on-surface-variant mb-2">What comes back, and what the browser gets</p>
+              <CodeBlock code={HIGHLIGHT_RESPONSE_SNIPPET} label="Graph response vs. /api/search response" language="ts" />
+            </div>
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-6">
+            <div>
+              <p className="text-xs font-medium text-on-surface-variant mb-2">Highlight single fields instead</p>
+              <CodeBlock code={HIGHLIGHT_FIELDS_SNIPPET} label="Field-level highlight needs a field-level match" />
+            </div>
+            <div>
+              <p className="text-xs font-medium text-on-surface-variant mb-2">Render segments, not markup</p>
+              <CodeBlock code={HIGHLIGHT_RENDER_SNIPPET} label="From fragment to <mark>" />
+            </div>
+          </div>
+
+          <p className="text-xs text-on-surface-variant mt-4 max-w-3xl leading-relaxed">
+            Highlighting adds a small flat amount to the query cost, not an amount per result: this
+            site&apos;s ten-result query goes from 59 to 62 in{" "}
+            <code className="bg-surface-low px-1 rounded font-mono text-xs">extensions.costSummary</code>. The response is what
+            grows - about 1 KB to 11 KB for &ldquo;mortgage&rdquo; - because{" "}
+            <code className="bg-surface-low px-1 rounded font-mono text-xs">_fulltext</code> returns every fragment of every hit, and
+            the homepage alone has more than 60. Reduce it on the server before it reaches the browser.
+          </p>
+        </section>
+
+        <section id="autocomplete">
+          <h2 className="font-display text-2xl font-bold text-on-surface mb-2">
+            Autocomplete
+            <SectionAnchor id="autocomplete" label="#" />
+          </h2>
+          <p className="text-sm text-on-surface-variant mb-6 max-w-3xl leading-relaxed">
+            Full-text search matches whole words, so half a word is the worst query a visitor can send:
+            &ldquo;mor&rdquo; finds nothing with fuzzy off, and with fuzzy on it matches
+            &ldquo;more&rdquo;, not &ldquo;mortgage&rdquo;. The <code className="bg-surface-low px-1 rounded font-mono text-xs">autocomplete</code> field
+            fills that gap. It returns the indexed <em>values</em> of a field that contain what was typed,
+            which makes it cheap enough to call as the visitor types. The search box on this site sends
+            what has been typed so far to <code className="bg-surface-low px-1 rounded font-mono text-xs">/api/search/autocomplete</code>, which
+            asks three fields for values and merges them into one list of suggested searches. Picking one
+            fills the box and runs the search.{" "}
+            <a href="https://docs.optimizely.com/graph/docs/autocomplete" target="_blank" rel="noopener" className="text-brand hover:underline">Autocomplete docs ↗</a>
+          </p>
+
+          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            {[
+              {
+                label: "Queryable fields only",
+                note: "Works on indexingType: \"queryable\" strings and on metadata such as url.default. A searchable field (title, displayName) has no autocomplete, so there are no page-title suggestions.",
+              },
+              {
+                label: "Words up to 10 characters",
+                note: "\"investment\" suggests \"investments\"; \"investments\" (11 letters) returns nothing. Several words must come in the value's order. There is no typo tolerance.",
+              },
+              {
+                label: "It matches inside words",
+                note: "\"in\" returns \"choosing\" and \"planning\" next to \"investments\". The route keeps only the values where the typed text starts a word.",
+              },
+              {
+                label: "It narrows the items",
+                note: "On a type that also selects items, the autocomplete value filters them: 85 articles for \"savings\" became 1 once tags(value: \"mor\") was added. Keep it in its own query.",
+              },
+            ].map(({ label, note }) => (
+              <div
+                key={label}
+                className="bg-surface-lowest rounded-2xl p-5 border border-ghost-border"
+              >
+                <p className="text-xs font-mono font-semibold text-on-surface mb-2">{label}</p>
+                <p className="text-xs text-on-surface-variant leading-relaxed">{note}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-6 mb-6">
+            <div>
+              <p className="text-xs font-medium text-on-surface-variant mb-2">Ask several fields in one request</p>
+              <CodeBlock code={AUTOCOMPLETE_SNIPPET} label="autocomplete on four types" />
+            </div>
+            <div>
+              <p className="text-xs font-medium text-on-surface-variant mb-2">What comes back, and what the browser gets</p>
+              <CodeBlock code={AUTOCOMPLETE_RESPONSE_SNIPPET} label="Graph response vs. /api/search/autocomplete response" language="ts" />
+            </div>
+          </div>
+
+          <CodeBlock code={AUTOCOMPLETE_UI_SNIPPET} label="Wiring the search box" />
+
+          <p className="text-xs text-on-surface-variant mt-4 max-w-3xl leading-relaxed">
+            The same endpoint feeds the faceted search on{" "}
+            <Link href="/demo/listing#autocomplete" className="text-brand hover:underline">/demo/listing</Link>,
+            which shows the tag values and the URL paths as two separate groups instead of one merged list.
+          </p>
         </section>
 
         <section id="filtering">
@@ -862,20 +1205,23 @@ export default function SearchDemoPage() {
           <p className="text-sm text-on-surface-variant mb-6 max-w-3xl leading-relaxed">
             Every argument on this page attaches to the same query field, so they combine freely.
             Here they all are at once - semantic ranking, fuzzy matching, both synonym slots,
-            facet filtering and counts, pinned results, and phrase/click tracking, in a single
-            request against <code className="bg-surface-low px-1 rounded font-mono text-xs">ArticlePage</code>.
+            highlighted snippets, facet filtering and counts, pinned results, and phrase/click
+            tracking, in a single request against <code className="bg-surface-low px-1 rounded font-mono text-xs">ArticlePage</code>.
             A real production query usually turns on only what it needs - this is a showcase of
-            what&apos;s available, not a recommended default.
+            what&apos;s available, not a recommended default. Autocomplete is the one feature left
+            out on purpose: it would narrow the result set, so it runs as its own query.
           </p>
-          <CodeBlock code={EVERYTHING_QUERY_SNIPPET} label="Semantic + fuzzy + synonyms + facets + pinned + tracking, combined" />
-          <div className="grid md:grid-cols-3 gap-4 mt-6">
+          <CodeBlock code={EVERYTHING_QUERY_SNIPPET} label="Semantic + fuzzy + synonyms + highlights + facets + pinned + tracking, combined" />
+          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
             {[
               { label: "Ranking", note: "orderBy _ranking: SEMANTIC + _semanticWeight", href: "#ranking" },
               { label: "Fuzzy", note: "_fulltext { fuzzy: true }", href: "#fuzzy" },
               { label: "Synonyms", note: "_fulltext { synonyms: [ONE, TWO] }", href: "#synonyms" },
+              { label: "Highlights", note: "_fulltext(highlight: { enabled: true })", href: "#highlight" },
               { label: "Facets", note: "_itemMetadata.categories + tags, see /demo/listing", href: "/demo/listing" },
               { label: "Pinned results", note: "pinned: { phrase }", href: "#pinned" },
               { label: "Tracking", note: "tracking: { phrase, source } + _track", href: "#tracking" },
+              { label: "Autocomplete", note: "Separate query - it narrows items", href: "#autocomplete" },
             ].map(({ label, note, href }) => (
               <a
                 key={label}
@@ -928,6 +1274,8 @@ export default function SearchDemoPage() {
           <><strong className="text-on-surface">_fulltext searches indexed text fields automatically.</strong> String properties are indexed by default. Opt out per-field with <code className="bg-surface-low px-1 rounded font-mono text-xs">indexingType: &quot;disabled&quot;</code>.</>,
           <><strong className="text-on-surface">RELEVANCE = BM25 keyword matching.</strong> Fast, deterministic. SEMANTIC = vector similarity - slower but understands meaning and synonyms.</>,
           <><strong className="text-on-surface"><code className="bg-surface-low px-1 rounded font-mono text-xs">fuzzy: true</code> tolerates typos.</strong> Approximate matching on <code className="bg-surface-low px-1 rounded font-mono text-xs">_fulltext</code> / <code className="bg-surface-low px-1 rounded font-mono text-xs">contains</code> / <code className="bg-surface-low px-1 rounded font-mono text-xs">eq</code> / <code className="bg-surface-low px-1 rounded font-mono text-xs">in</code>; edit distance scales with term length (exact under 3 chars, 1 for 3-5, 2 for 6+). Independent of synonyms and boost. This site&apos;s search sends it by default.</>,
+          <><strong className="text-on-surface"><code className="bg-surface-low px-1 rounded font-mono text-xs">_fulltext(highlight: &#123; enabled: true &#125;)</code> returns the matched text in context.</strong> It marks synonym matches and most fuzzy ones, and nothing on a semantic-only hit. The array also holds unmatched fragments, block names and stray link tags, so pick a passage on the server and render it as text segments, never as HTML.</>,
+          <><strong className="text-on-surface">Autocomplete returns field values, not documents.</strong> It works on queryable string fields, on words of up to 10 characters, and has no typo tolerance. Run it as its own query: next to <code className="bg-surface-low px-1 rounded font-mono text-xs">items</code> it filters the result set by the typed value.</>,
           <><strong className="text-on-surface">Combine _fulltext with any where clause</strong> to restrict by type, date, or tag. Filtering narrows the candidate set before ranking is applied.</>,
           <><strong className="text-on-surface">Cursor pagination is stable;</strong> offset pagination shifts when new content is published. Always use the cursor returned by Graph, not a computed skip value.</>,
           <><strong className="text-on-surface">Search uses cache: &quot;no-store&quot; to skip the Next.js Data Cache, not to bypass Graph.</strong> Per-visitor phrases would fill a bounded persistent cache with one-time entries; Graph&apos;s own response cache (purged on publish) still serves repeated and synonym-funneled queries from the edge. Navigation is the opposite - one query for every visitor, a perfect ISR candidate.</>,
@@ -935,7 +1283,7 @@ export default function SearchDemoPage() {
           <><strong className="text-on-surface">Add <code className="bg-surface-low px-1 rounded font-mono text-xs">tracking</code> to record search phrases.</strong> Each result item returns a <code className="bg-surface-low px-1 rounded font-mono text-xs">_track</code> URL - call it with a GET request when the user clicks a result. Tracking should never block or interrupt navigation.</>,
           <><strong className="text-on-surface">Use <code className="bg-surface-low px-1 rounded font-mono text-xs">pinned</code> to guarantee editorial picks appear first.</strong> Create a collection, add items with trigger phrases, then pass <code className="bg-surface-low px-1 rounded font-mono text-xs">pinned: &#123; phrase, collections &#125;</code> in the GraphQL query. Up to 5 pinned items are prepended before organic results.</>,
           <><strong className="text-on-surface">Synonyms reduce zero-result searches by expanding query terms.</strong> Upload a CSV to slot ONE or TWO via REST, then enable synonym expansion per field using <code className="bg-surface-low px-1 rounded font-mono text-xs">synonyms: ONE</code> on <code className="bg-surface-low px-1 rounded font-mono text-xs">contains</code>, <code className="bg-surface-low px-1 rounded font-mono text-xs">in</code>, or <code className="bg-surface-low px-1 rounded font-mono text-xs">eq</code> operators.</>,
-          <><strong className="text-on-surface">Ranking, fuzzy, synonyms, facets, pinned, and tracking all compose on the same query field.</strong> There&apos;s no conflict between turning them on together - see the &quot;Everything at once&quot; section for the combined example.</>,
+          <><strong className="text-on-surface">Ranking, fuzzy, synonyms, highlights, facets, pinned, and tracking all compose on the same query field.</strong> There&apos;s no conflict between turning them on together - see the &quot;Everything at once&quot; section for the combined example.</>,
           <><strong className="text-on-surface">Geo search needs a single <code className="bg-surface-low px-1 rounded font-mono text-xs">GeoPoint</code> field, not two floats.</strong> Filter with <code className="bg-surface-low px-1 rounded font-mono text-xs">distance</code> and sort with <code className="bg-surface-low px-1 rounded font-mono text-xs">orderBy</code> by origin. The <code className="bg-surface-low px-1 rounded font-mono text-xs">radius</code> argument is typed <code className="bg-surface-low px-1 rounded font-mono text-xs">Int</code>, not Float. Graph returns coordinates only - compute distance labels yourself with Haversine.</>,
         ]} />
 
@@ -944,6 +1292,10 @@ export default function SearchDemoPage() {
           files={[
             { label: "SearchContent.ts", path: "src/lib/graphql/queries/SearchContent.ts", content: searchQueryTs },
             { label: "search/route.ts", path: "src/app/api/search/route.ts", content: searchRouteTs },
+            { label: "autocomplete/route.ts", path: "src/app/api/search/autocomplete/route.ts", content: autocompleteRouteTs },
+            { label: "searchHighlight.ts", path: "src/lib/searchHighlight.ts", content: searchHighlightTs },
+            { label: "searchSuggestions.ts", path: "src/lib/searchSuggestions.ts", content: searchSuggestionsTs },
+            { label: "useSearchSuggestions.ts", path: "src/lib/useSearchSuggestions.ts", content: useSearchSuggestionsTs },
             { label: "SearchDemo.tsx", path: "src/app/demo/search/SearchDemo.tsx", content: searchDemoTs },
             { label: "SearchOverlay/index.tsx", path: "src/components/layout/SearchOverlay/index.tsx", content: searchOverlayTs },
             { label: "GetLocations.ts", path: "src/lib/graphql/queries/GetLocations.ts", content: locationsQueryTs },

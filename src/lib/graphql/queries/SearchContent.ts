@@ -1,3 +1,13 @@
+import { HIGHLIGHT_END, HIGHLIGHT_START } from "@/lib/searchHighlight";
+
+// _fulltext(highlight) returns every searchable fragment of the hit as an array,
+// with each matched term wrapped in the two tokens. Fragments that did not match
+// come back whole and unmarked; /api/search keeps one marked passage per result
+// (buildHighlight in src/lib/searchHighlight.ts). Synonym matches are marked, and
+// fuzzy ones when the first two letters are right. A hit that is only a semantic
+// match has no marks at all.
+const HIGHLIGHTED_FRAGMENTS = `_fulltext(highlight: { enabled: true, startToken: "${HIGHLIGHT_START}", endToken: "${HIGHLIGHT_END}" })`;
+
 export const SEARCH_RELEVANCE_QUERY = /* GraphQL */ `
   query SearchRelevance($query: String!, $locale: [Locales], $fuzzy: Boolean) {
     SEO(
@@ -12,6 +22,7 @@ export const SEARCH_RELEVANCE_QUERY = /* GraphQL */ `
       items {
         _track
         _score
+        ${HIGHLIGHTED_FRAGMENTS}
         _metadata {
           displayName
           url { default }
@@ -59,14 +70,28 @@ export const SEARCH_FACETED_QUERY = /* GraphQL */ `
   }
 `;
 
+// autocomplete returns matching VALUES of queryable fields, not documents, and
+// only for words of up to 10 characters. Keep it out of the search queries above:
+// on a type that also selects items, the autocomplete value narrows the result
+// set to the items carrying a matching value.
 export const AUTOCOMPLETE_QUERY = /* GraphQL */ `
-  query Autocomplete($value: String!) {
-    ArticlePage {
+  query Autocomplete($value: String!, $locale: [Locales]) {
+    ArticlePage(locale: $locale) {
       autocomplete {
         tags(limit: 5, value: $value)
       }
     }
-    SEO {
+    TraditionalPage(locale: $locale) {
+      autocomplete {
+        navLabel(limit: 8, value: $value)
+      }
+    }
+    ConsultantPage(locale: $locale) {
+      autocomplete {
+        expertise(limit: 8, value: $value)
+      }
+    }
+    SEO(locale: $locale) {
       autocomplete {
         _metadata {
           url { default(limit: 6, value: $value) }
@@ -90,6 +115,7 @@ export const SEARCH_SEMANTIC_QUERY = /* GraphQL */ `
       items {
         _track
         _score
+        ${HIGHLIGHTED_FRAGMENTS}
         _metadata {
           displayName
           url { default }

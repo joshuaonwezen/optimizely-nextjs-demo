@@ -2,14 +2,19 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import Link from "next/link";
+import HighlightedText from "@/components/ui/HighlightedText";
+import SuggestionList from "@/components/ui/SuggestionList";
+import type { SearchHighlight } from "@/lib/searchHighlight";
 import { DEFAULT_SITE_SETTINGS, type SiteSettingsStrings } from "@/lib/siteSettings";
+import { useSearchSuggestions } from "@/lib/useSearchSuggestions";
 
 interface SearchResult {
-  title:    string;
-  url:      string;
-  score:    number;
-  pinned:   boolean;
-  trackUrl: string | null;
+  title:     string;
+  url:       string;
+  score:     number;
+  pinned:    boolean;
+  trackUrl:  string | null;
+  highlight: SearchHighlight;
 }
 
 type SearchMode = "relevance" | "semantic";
@@ -79,8 +84,18 @@ export default function SearchOverlay({ onClose, labels = DEFAULT_SITE_SETTINGS 
     }
   }, []);
 
+  // A picked suggestion is a finished phrase: search it at once, no debounce.
+  const applySuggestion = useCallback((suggestion: string) => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setQuery(suggestion);
+    runSearch(suggestion, mode, weight, fuzzy);
+  }, [runSearch, mode, weight, fuzzy]);
+
+  const typeahead = useSearchSuggestions(applySuggestion);
+
   const handleQueryChange = (value: string) => {
     setQuery(value);
+    typeahead.suggest(value);
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => runSearch(value, mode, weight, fuzzy), 300);
   };
@@ -125,6 +140,7 @@ export default function SearchOverlay({ onClose, labels = DEFAULT_SITE_SETTINGS 
             placeholder={labels.searchPlaceholder}
             value={query}
             onChange={(e) => handleQueryChange(e.target.value)}
+            {...typeahead.inputProps}
             className="flex-1 bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant outline-none"
           />
           <button
@@ -190,8 +206,17 @@ export default function SearchOverlay({ onClose, labels = DEFAULT_SITE_SETTINGS 
           </div>
         )}
 
-        {/* Results */}
+        {/* Suggestions + results */}
         <div className="max-h-96 overflow-y-auto">
+          {typeahead.suggestions.length > 0 && (
+            <div className="border-b border-ghost-border py-2">
+              <p className="px-5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-on-surface-variant">
+                Suggestions
+              </p>
+              <SuggestionList {...typeahead.listProps} typed={query} />
+            </div>
+          )}
+
           {loading && (
             <div className="px-5 py-8 text-sm text-center text-on-surface-variant">
               {labels.searchLoadingText}
@@ -223,7 +248,7 @@ export default function SearchOverlay({ onClose, labels = DEFAULT_SITE_SETTINGS 
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium text-on-surface group-hover:text-brand transition-colors truncate">
-                          {r.title}
+                          {r.highlight.title ? <HighlightedText segments={r.highlight.title} /> : r.title}
                         </span>
                         {r.pinned && (
                           <span className="shrink-0 rounded-full bg-brand/15 text-brand text-[10px] font-medium uppercase tracking-wide px-2 py-0.5">
@@ -231,6 +256,11 @@ export default function SearchOverlay({ onClose, labels = DEFAULT_SITE_SETTINGS 
                           </span>
                         )}
                       </div>
+                      {r.highlight.snippet && (
+                        <p className="text-xs leading-relaxed text-on-surface-variant mt-1 line-clamp-2">
+                          <HighlightedText segments={r.highlight.snippet} />
+                        </p>
+                      )}
                       <div className="text-xs text-on-surface-variant mt-0.5 truncate max-w-md">
                         {r.url}
                       </div>

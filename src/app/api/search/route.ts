@@ -5,6 +5,7 @@ import {
   SEARCH_RELEVANCE_QUERY,
   SEARCH_SEMANTIC_QUERY,
 } from "@/lib/graphql/queries/SearchContent";
+import { buildHighlight } from "@/lib/searchHighlight";
 import { resolveCategoryUris } from "@/lib/taxonomy";
 
 const SINGLE_KEY = process.env.OPTIMIZELY_GRAPH_SINGLE_KEY ?? "";
@@ -19,6 +20,7 @@ interface SearchHit {
   _itemMetadata?: { categories?: string[] | null } | null;
   _score?: number | null;
   _track?: string | null;
+  _fulltext?: Array<string | null> | null;
   category?: string | null;
   tags?: string[] | null;
 }
@@ -73,6 +75,8 @@ export async function GET(request: NextRequest) {
           score,
           pinned:   score >= PINNED_SCORE_THRESHOLD,
           trackUrl: track && SINGLE_KEY ? `${track}&auth=${SINGLE_KEY}` : (track ?? null),
+          // Plain segments, never markup: a fragment can carry tags from rich text.
+          highlight: buildHighlight(item._fulltext, item._metadata.displayName),
         };
       });
 
