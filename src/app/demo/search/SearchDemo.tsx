@@ -39,6 +39,11 @@ const EXAMPLES: Array<{ query: string; mode: Mode; shows: string }> = [
     shows: "Synonyms: besides \"home\" and \"loan\", the highlight lands on \"mortgage\" - the indexed word behind the synonym.",
   },
   {
+    query: "first-time buyer",
+    mode: "relevance",
+    shows: "Phrases: Graph marks \"first\", \"time\" and \"buyers\" as three tokens and marks each of them wherever it occurs. The site joins neighbouring marks and shows the passage that holds the whole phrase.",
+  },
+  {
     query: "inflation",
     mode: "semantic",
     shows: "Semantic: the first hits match the word itself and are highlighted. The ones below them match on meaning only, so Graph has nothing to mark and they show no snippet.",

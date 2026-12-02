@@ -7,6 +7,8 @@ import CodeBlock from "@/components/demo/CodeBlock";
 import SectionAnchor from "@/components/demo/SectionAnchor";
 import KeyPoints from "@/components/demo/KeyPoints";
 import SourcePanel from "@/components/demo/SourcePanel";
+import HighlightedText from "@/components/ui/HighlightedText";
+import { buildHighlight } from "@/lib/searchHighlight";
 import SearchDemo from "./SearchDemo";
 import BranchFinder from "./BranchFinder";
 
@@ -200,7 +202,7 @@ const HIGHLIGHT_RESPONSE_SNIPPET = `// Graph, for "mortgage" - one item, shorten
 }
 
 // /api/search, same item - buildHighlight() keeps the fragment that is the
-// title and the first passage that reads like a sentence, as plain segments.
+// title and the passage that holds most of the query, as plain segments.
 {
   "title": "Mortgage",
   "url": "/mortgage/",
@@ -246,8 +248,9 @@ query SearchArticleFields($query: String!) {
 #   body     "England base **rate** gets most of the headlines, but it's only ..."`;
 
 const HIGHLIGHT_RENDER_SNIPPET = `// A fragment is text from the index, not markup you control: rich text
-// leaves link tags in it, sometimes cut in half ('<a hr'). So the route
-// splits it on the two tokens and the UI renders the segments itself.
+// leaves its tags in it, sometimes cut in half ('<a hr'), and set as HTML
+// a cut tag swallows the text and the marks after it. So the route splits
+// the fragment on the two tokens and the UI renders the segments itself.
 
 // src/app/api/search/route.ts
 highlight: buildHighlight(item._fulltext, item._metadata.displayName),
@@ -264,6 +267,69 @@ highlight: buildHighlight(item._fulltext, item._metadata.displayName),
 // when Graph marked nothing (a semantic-only hit).
 {r.highlight.title ? <HighlightedText segments={r.highlight.title} /> : r.title}
 {r.highlight.snippet && <p><HighlightedText segments={r.highlight.snippet} /></p>}`;
+
+// Fragments as Graph returned them for this content, one per way the raw marks
+// surprise. The "site shows" line of each card is not typed out: the page runs
+// buildHighlight() on the fragments, so it cannot drift from the code.
+const HIGHLIGHT_CASES: Array<{ problem: string; query: string; fragments: string[]; why: string }> = [
+  {
+    problem: "A phrase is marked in pieces",
+    query: "first-time buyer",
+    fragments: [
+      "Guide <mark>first</mark>-<mark>time</mark> <mark>buyers</mark> and home movers through their mortgage from our Leeds branch. £38,000 plus bonus",
+    ],
+    why: "Graph marks one indexed token at a time and leaves the punctuation between tokens outside. Marks with only a hyphen, slash, dot or single space between them are joined into one.",
+  },
+  {
+    problem: "The mark stops inside a word",
+    query: "don't",
+    fragments: [
+      "needs change.\nStay invested\nWhat you <mark>don</mark>'t take has the chance to keep growing.\nFree",
+    ],
+    why: "The index splits \"don't\" at the apostrophe and matches \"don\". The rest of the word is pulled into the mark.",
+  },
+  {
+    problem: "Small words are marked everywhere",
+    query: "buy-to-let",
+    fragments: [
+      "Compare your options or chat <mark>to</mark> a real Mosey person in the app seven days a week - we will help you",
+      "repossessed if you do not keep up repayments. <mark>Buy-to-let</mark> mortgages are assessed on expected rental income ... your first rental property <mark>to</mark> a portfolio of ten, we have <mark>buy-to-let</mark> products <mark>to</mark> suit your plans.",
+    ],
+    why: "Every word of the query is matched on its own, \"to\" included, and the first marked fragment of this page is the wrong one. The passage with the most distinct marked text wins, not the first.",
+  },
+  {
+    problem: "A different word is marked",
+    query: "don't",
+    fragments: [
+      "the trouble around joint accounts explained comes <mark>down</mark> to a handful of avoidable mistakes. Here's what",
+    ],
+    why: "Fuzzy matching: \"down\" is one edit away from \"don\". That match is why the page is in the results, so the mark stays. Turn fuzzy off for exact marks only.",
+  },
+  {
+    problem: "The mark runs into the next word",
+    query: "interest rate",
+    fragments: [
+      "Savings at ... glance5.1% AER fixed <mark>rate</mark>4.6% AER easy access£85",
+    ],
+    why: "A row of stat tiles: Graph drops the tags between blocks without leaving a space. A mark always starts and ends on a token, so a letter or digit touching it proves a dropped boundary and the space is put back. Elsewhere (\"glance5.1\") nothing tells it from a name like \"PayPal\", so the text is left alone and such a passage only loses to a clean one.",
+  },
+  {
+    problem: "Text and marks disappear",
+    query: "app",
+    fragments: [
+      "see every transaction in real time from the Mosey <mark>app</mark>.\nIn this section\n<a href=\"/pers ... up to 56 days interest-free on purchases. 22.9% <mark>APR</mark> representative (variable).\n<a href=\"/per ... into your Mosey Bank account every month.",
+    ],
+    why: "The fragment window cut two link tags in half. Set as HTML, a browser reads everything from <a href=\"/pers up to the next > as one tag: the sentence about interest-free days is gone and APR loses its mark. Split into text segments, nothing is lost.",
+  },
+  {
+    problem: "Markup and entities show up as text",
+    query: "rate",
+    fragments: [
+      "<p class=\"MsoNormal\" ... 5 November, the Bank of England raised its base <mark>rate</mark> from 3.75% to 4%. It&rsquo;s the first rise since",
+    ],
+    why: "Rich text pasted from Word keeps its tags, comments and entities in the index. Whole tags and their cut-off halves are removed and entities decoded before the text is split.",
+  },
+];
 
 const AUTOCOMPLETE_SNIPPET = `# autocomplete sits next to items and facets on a type. Each queryable
 # string field takes (value, limit) and returns matching VALUES from the
@@ -929,6 +995,45 @@ export default function SearchDemoPage() {
             </div>
           </div>
 
+          <p className="text-sm text-on-surface-variant mt-8 mb-4 max-w-3xl leading-relaxed">
+            <strong>When the marks look wrong.</strong> Graph marks what its index matched, one token at
+            a time, inside text it stored for searching rather than for display. That is not always what a
+            reader expects to see highlighted. Each card below is a fragment as Graph returned it, and
+            under it the same fragment after{" "}
+            <code className="bg-surface-low px-1 rounded font-mono text-xs">buildHighlight()</code>, the
+            function <code className="bg-surface-low px-1 rounded font-mono text-xs">/api/search</code>{" "}
+            runs on every result.
+          </p>
+
+          <div className="grid md:grid-cols-2 gap-4">
+            {HIGHLIGHT_CASES.map(({ problem, query, fragments, why }) => {
+              const { snippet } = buildHighlight(fragments, "");
+              return (
+                <div key={problem} className="bg-surface-lowest rounded-2xl p-5 border border-ghost-border space-y-3">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="text-xs font-mono font-semibold text-on-surface">{problem}</p>
+                    <p className="text-xs font-mono text-on-surface-variant shrink-0">&ldquo;{query}&rdquo;</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] uppercase tracking-widest font-semibold text-on-surface-variant mb-1">Graph returns</p>
+                    {fragments.map((fragment) => (
+                      <p key={fragment} className="text-xs font-mono text-on-surface-variant leading-relaxed break-words mb-1">
+                        {JSON.stringify(fragment).slice(1, -1).replace(/\\"/g, '"')}
+                      </p>
+                    ))}
+                  </div>
+                  <div>
+                    <p className="text-[10px] uppercase tracking-widest font-semibold text-on-surface-variant mb-1">The site shows</p>
+                    <p className="text-sm text-on-surface leading-relaxed">
+                      {snippet && <HighlightedText segments={snippet} />}
+                    </p>
+                  </div>
+                  <p className="text-xs text-on-surface-variant leading-relaxed border-t border-ghost-border pt-3">{why}</p>
+                </div>
+              );
+            })}
+          </div>
+
           <p className="text-xs text-on-surface-variant mt-4 max-w-3xl leading-relaxed">
             Highlighting adds a small flat amount to the query cost, not an amount per result: this
             site&apos;s ten-result query goes from 59 to 62 in{" "}
@@ -1275,6 +1380,7 @@ export default function SearchDemoPage() {
           <><strong className="text-on-surface">RELEVANCE = BM25 keyword matching.</strong> Fast, deterministic. SEMANTIC = vector similarity - slower but understands meaning and synonyms.</>,
           <><strong className="text-on-surface"><code className="bg-surface-low px-1 rounded font-mono text-xs">fuzzy: true</code> tolerates typos.</strong> Approximate matching on <code className="bg-surface-low px-1 rounded font-mono text-xs">_fulltext</code> / <code className="bg-surface-low px-1 rounded font-mono text-xs">contains</code> / <code className="bg-surface-low px-1 rounded font-mono text-xs">eq</code> / <code className="bg-surface-low px-1 rounded font-mono text-xs">in</code>; edit distance scales with term length (exact under 3 chars, 1 for 3-5, 2 for 6+). Independent of synonyms and boost. This site&apos;s search sends it by default.</>,
           <><strong className="text-on-surface"><code className="bg-surface-low px-1 rounded font-mono text-xs">_fulltext(highlight: &#123; enabled: true &#125;)</code> returns the matched text in context.</strong> It marks synonym matches and most fuzzy ones, and nothing on a semantic-only hit. The array also holds unmatched fragments, block names and stray link tags, so pick a passage on the server and render it as text segments, never as HTML.</>,
+          <><strong className="text-on-surface">A mark covers one indexed token, not one word a reader sees.</strong> Hyphenated phrases come back in pieces, &ldquo;don&apos;t&rdquo; is marked up to the apostrophe, small query words such as &ldquo;to&rdquo; are marked everywhere, and blocks are joined without a space. Join neighbouring marks, restore the space at a mark&apos;s edge, and choose the passage with the strongest match rather than the first.</>,
           <><strong className="text-on-surface">Autocomplete returns field values, not documents.</strong> It works on queryable string fields, on words of up to 10 characters, and has no typo tolerance. Run it as its own query: next to <code className="bg-surface-low px-1 rounded font-mono text-xs">items</code> it filters the result set by the typed value.</>,
           <><strong className="text-on-surface">Combine _fulltext with any where clause</strong> to restrict by type, date, or tag. Filtering narrows the candidate set before ranking is applied.</>,
           <><strong className="text-on-surface">Cursor pagination is stable;</strong> offset pagination shifts when new content is published. Always use the cursor returned by Graph, not a computed skip value.</>,
